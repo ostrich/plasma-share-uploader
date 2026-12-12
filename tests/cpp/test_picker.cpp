@@ -101,6 +101,40 @@ private slots:
         delete job;
         QVERIFY(window.isNull());
     }
+    void automaticFaviconUsesOnlyOrigin()
+    {
+        HttpCaptureServer server;
+        QVERIFY(server.start());
+        server.enqueueResponse({ 200, "OK", "image/png", { }, tinyPng() });
+        auto url = server.url(QStringLiteral("/private/upload"));
+        url.setUserInfo(QStringLiteral("user:password"));
+        url.setQuery(QStringLiteral("token=private"));
+        url.setFragment(QStringLiteral("section"));
+        TargetDefinition definition;
+        QVERIFY(TargetConfigParser::parse(rawTarget(url), &definition.target));
+        QTemporaryDir files;
+        TargetIconProvider provider(nullptr, files.path(), files.path(), files.path());
+        QStringList sources;
+        auto record = [&](const QString& source) { sources.append(source); };
+        provider.requestIcon(definition, this, record);
+        QCOMPARE(sources, QStringList { QStringLiteral("image-x-generic") });
+        definition.target.core.icon = QStringLiteral("document-send");
+        provider.requestIcon(definition, this, record);
+        QTRY_COMPARE(sources.size(), 4);
+        QCOMPARE(server.requests().size(), 1);
+        const auto& request = server.requests().first();
+        QCOMPARE(request.method, QByteArray("GET"));
+        QCOMPARE(request.path, QByteArray("/favicon.ico"));
+        QVERIFY(!request.headers.contains("authorization"));
+        QVERIFY(request.body.isEmpty());
+        QCOMPARE(sources.at(2), sources.at(3));
+        QVERIFY(QUrl(sources.last()).isLocalFile());
+        const auto cached = sources.last();
+        sources.clear();
+        provider.requestIcon(definition, this, record);
+        QCOMPARE(sources.last(), cached);
+        QCOMPARE(server.requests().size(), 1);
+    }
     void iconCacheAndCallbackLifetime()
     {
         HttpCaptureServer server;
@@ -108,7 +142,8 @@ private slots:
         server.enqueueResponse({ 200, "OK", "image/png", { }, tinyPng() });
         QTemporaryDir files;
         auto object = rawTarget(server.url());
-        object.insert(QStringLiteral("icon"), QStringLiteral("image-x-generic"));
+        const auto local = writeTempFile(files, QStringLiteral("local.png"), tinyPng());
+        object.insert(QStringLiteral("icon"), local);
         TargetDefinition definition;
         QVERIFY(TargetConfigParser::parse(object, &definition.target));
         TargetIconProvider provider(nullptr, files.filePath(QStringLiteral("system")),
@@ -117,6 +152,7 @@ private slots:
         QStringList sources;
         provider.requestIcon(definition, &consumer, [&](const QString& source) { sources.append(source); });
         QCOMPARE(sources.size(), 1);
+        QCOMPARE(QUrl(sources.first()).toLocalFile(), local);
         sources.clear();
         object.insert(QStringLiteral("icon"), server.url(QStringLiteral("/icon.png")).toString());
         QVERIFY(TargetConfigParser::parse(object, &definition.target));

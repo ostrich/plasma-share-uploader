@@ -163,3 +163,17 @@ compares the rendered footer before and after filling the response editor.
 The full offscreen suite ran at 100% and 125% scale. The loopback capture
 tests run offscreen. The linked preset, duplicate header,
 export and page rendering routes were also exercised under Plasma Wayland.
+
+## Share picker icon inspection verified 2026-12-12
+
+With a local PNG and compatible targets, use the Purpose ShareUrl controller
+route in `tests/cpp/test_runtimeplugin.cpp` with the installed module. Wait for
+the visible `targetPicker` window titled **Upload To…**. Inspect each visible
+`pickerTarget<index>` by its current `targetName` and `iconSource`. Allow up
+to the ten-second transfer timeout for a remote icon to replace the fallback.
+Check the rendered window as well as the model. Use `cancelPicker` to finish
+without uploading. Selecting a target starts an upload.
+
+The inspection used Qt 6.12.1 on Plasma Wayland at 125% with a 480 × 520
+logical pixel window. To exercise a cold cache, start a separate test process
+with an empty temporary `XDG_CACHE_HOME`. Keep the normal cache intact.

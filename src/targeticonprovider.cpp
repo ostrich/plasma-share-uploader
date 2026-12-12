@@ -12,8 +12,6 @@
 #include <QUrl>
 
 namespace {
-constexpr int kButtonIconExtent = 36;
-
 QString defaultSystemIconsPath()
 {
     return QStringLiteral(PLASMA_SHARE_UPLOADER_SYSTEM_ICONS_PATH);
@@ -56,10 +54,25 @@ QString localIconPath(const QString &iconName, const QString &userIconsPath, con
     return {};
 }
 
-bool isRemoteIconUrl(const QString &iconName)
+bool isHttpUrl(const QUrl &url)
 {
-    const QUrl url(iconName);
-    return url.isValid() && (url.scheme() == QLatin1StringView("http") || url.scheme() == QLatin1StringView("https"));
+    return url.isValid() && !url.host().isEmpty()
+        && (url.scheme() == QLatin1StringView("http") || url.scheme() == QLatin1StringView("https"));
+}
+
+QUrl faviconUrl(const TargetDefinition &target)
+{
+    const QUrl endpoint(target.target.request.url);
+    if (!isHttpUrl(endpoint))
+        return {};
+
+    // Never include upload credentials, path, query, or fragment in this GET.
+    QUrl url;
+    url.setScheme(endpoint.scheme());
+    url.setHost(endpoint.host());
+    url.setPort(endpoint.port());
+    url.setPath(QStringLiteral("/favicon.ico"));
+    return url;
 }
 
 QString cacheKeyForUrl(const QUrl &url)
@@ -103,12 +116,12 @@ void TargetIconProvider::requestIcon(const TargetDefinition &target, QObject *co
     const QString iconName = target.icon();
     const QString local = localIconPath(iconName, userIconsPath(), systemIconsPath());
     if (!local.isEmpty() && !loadLabelPixmap(local).isNull()) { callback(QUrl::fromLocalFile(local).toString()); return; }
-    const bool remote = isRemoteIconUrl(iconName);
+    const QUrl configured(iconName);
+    const bool remote = isHttpUrl(configured);
     QString fallback = !remote && QIcon::hasThemeIcon(iconName) ? iconName : QStringLiteral("image-x-generic");
     callback(fallback);
-    // Only explicit remote icons may contact a service before selection.
-    if (!remote) return;
-    const QUrl url(iconName);
+    const QUrl url = remote ? configured : faviconUrl(target);
+    if (url.isEmpty()) return;
     const QString key = cacheKeyForUrl(url);
     const QString cached = cacheFilePath(key, cacheSuffixForUrl(url));
     if (!loadLabelPixmap(cached).isNull()) { callback(QUrl::fromLocalFile(cached).toString()); return; }

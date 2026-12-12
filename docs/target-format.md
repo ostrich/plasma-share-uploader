@@ -46,9 +46,15 @@ are in [targets](../targets); their upstream references are recorded in
 | `response` | Required response object containing `url`. |
 | `displayName` | Optional string. Omitted or empty uses `id`. |
 | `description` | Optional string. Defaults to empty. |
-| `icon` | Theme icon name, local image path or explicit HTTP(S) image URL. The picker fetches only explicit remote icons. Omitted or empty uses `image-x-generic`. |
+| `icon` | A readable local image takes priority. An explicit HTTP(S) image URL overrides automatic favicon lookup. A theme name supplies the fallback while loading or on failure. The default fallback is `image-x-generic`. |
 | `accept` | Optional file acceptance object, described below. |
 | `preUpload` | Optional array of preprocessing rules. Omitted or empty runs no commands. |
+
+Opening the Share picker can contact compatible services before you choose one.
+For a missing or themed icon the picker looks up `/favicon.ico` at the upload
+endpoint's HTTP(S) origin. It reuses cached icons and sends no upload headers,
+credentials, file data or query parameters with automatic favicon requests.
+Use a local image to avoid a service lookup.
 
 Optional means the property may be omitted; it does not mean `null` is accepted.
 Known fields are checked for the documented JSON type without string/number
