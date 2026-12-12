@@ -102,6 +102,10 @@ The target stores a reference such as:
 }
 ```
 
+**Credentials** follows the current request, including edits in **Request** or
+**JSON**. It selects a single wallet reference automatically. If several fields
+or names are present, choose the one you want under **Request field**.
+
 Credential names accept letters, digits, dots, dashes, and underscores. The
 Credentials page can store/replace a secret, bind an existing name, remove a
 request-field binding, check references, or forget a stored credential. Storage

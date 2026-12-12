@@ -107,6 +107,145 @@ Item {
             verify(!item("duplicateTarget").visible);
             verify(!manager.actions.showCustomize);
         }
+        function chooseBinding(index) {
+            const selector = item("credentialBinding");
+            compare(selector.currentIndex, -1);
+            verify(!item("storeSecret").visible);
+            selector.forceActiveFocus();
+            for (let i = 0; i <= index; ++i)
+                keyClick(Qt.Key_Down);
+            tryCompare(selector, "currentIndex", index);
+        }
+        function storeDummy() {
+            edit("credentialSecret", "test-only");
+            const button = item("storeSecret");
+            verify(button.enabled && button.visible);
+            mouseClick(button);
+            const dialog = item("confirmStore");
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.Save));
+            tryCompare(dialog, "visible", false);
+            tryCompare(Fixture.manager.credentials, "busy", false);
+            tryCompare(item("credentialSecret"), "text", "");
+            verify(!Fixture.manager.draft.rawText.includes("test-only"));
+        }
+        function test_pastedBearerAndRequestEdits() {
+            const m = Fixture.manager;
+            const doc = JSON.parse(m.draft.rawText);
+            const path = ["request", "headers", "Authorization"];
+            doc.request.headers = { Authorization: "Bearer ${WALLET:racebin.api}" };
+            tab(5);
+            edit("targetJson", JSON.stringify(doc));
+            tab(2);
+            compare(item("credentialMode").currentIndex, 1);
+            compare(item("credentialKey").text, "racebin.api");
+            edit("credentialKey", "racebin-file.api");
+            storeDummy();
+            compare(m.draft.stringValue(path), "Bearer ${WALLET:racebin-file.api}");
+            verify(m.save());
+            compare(JSON.parse(Fixture.saved("a-valid.json")).request.headers.Authorization,
+                    "Bearer ${WALLET:racebin-file.api}");
+            tab(1);
+            edit("request.headers.value.0", "${WALLET:racebin-file.api}");
+            tab(2);
+            compare(item("credentialMode").currentIndex, 0);
+            edit("credentialSecret", "unsubmitted");
+            tab(1);
+            edit("request.headers.value.0", "Bearer ${WALLET:racebin.api}");
+            tab(2);
+            compare(item("credentialMode").currentIndex, 1);
+            compare(item("credentialKey").text, "racebin.api");
+            compare(item("credentialSecret").text, "");
+        }
+        function test_bindingSelectionAndLayout() {
+            const m = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            m.draft.setValue(["request", "headers"], {
+                "Authorization": "Bearer ${WALLET:racebin.api}",
+                "X-Client": "${WALLET:client.api}"
+            });
+            tab(2);
+            verify(Fixture.screenshot(win, "credentials-multiple"));
+            chooseBinding(0);
+            compare(item("credentialKey").text, "racebin.api");
+            compare(item("credentialMode").currentIndex, 1);
+            verify(Fixture.screenshot(win, "credentials-bearer"));
+            edit("credentialSecret", "dont-carry-me");
+            item("credentialBinding").forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            compare(item("credentialSecret").text, "");
+            compare(item("credentialKey").text, "client.api");
+            compare(item("credentialMode").currentIndex, 0);
+            edit("credentialKey", "newclient");
+            storeDummy();
+            compare(m.draft.document.request.headers.Authorization, "Bearer ${WALLET:racebin.api}");
+            compare(m.draft.document.request.headers["X-Client"], "${WALLET:newclient}");
+        }
+        function test_importedBearerKeepsScheme() {
+            const m = Fixture.manager;
+            const path = ["request", "headers", "authorization"];
+            m.draft.setValue(path, "Bearer ${WALLET:racebin.api}");
+            verify(m.save());
+            m.request("select", Fixture.path("b-fields.json"));
+            m.importFile("file://" + Fixture.path("a-valid.json"));
+            tab(2);
+            compare(item("credentialMode").currentIndex, 1);
+            compare(item("credentialKey").text, "racebin.api");
+            const original = m.draft.rawText;
+            storeDummy();
+            compare(m.draft.rawText, original);
+            edit("credentialKey", "laptop");
+            storeDummy();
+            compare(m.draft.stringValue(path), "Bearer ${WALLET:laptop}");
+            verify(m.save());
+            compare(m.draft.stringValue(path), "Bearer ${WALLET:laptop}");
+        }
+        function test_createAnotherBinding() {
+            const m = Fixture.manager;
+            m.draft.setValue(["request", "headers", "Authorization"], "Bearer ${WALLET:raw.api}");
+            tab(2);
+            const selector = item("credentialBinding");
+            selector.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            const field = item("credentialField");
+            verify(field.visible);
+            compare(item("credentialMode").currentIndex, 0);
+            verify(item("credentialKey").text !== "raw.api");
+            edit("credentialField", "X-Client");
+            edit("credentialKey", "client");
+            storeDummy();
+            compare(m.draft.document.request.headers["X-Client"], "${WALLET:client}");
+            compare(m.draft.document.request.headers.Authorization, "Bearer ${WALLET:raw.api}");
+            chooseBinding(1);
+            mouseClick(item("unlinkCredential"));
+            compare(item("credentialMode").currentIndex, 1);
+            compare(item("credentialKey").text, "raw.api");
+            verify(!m.draft.document.request.headers["X-Client"]);
+        }
+        function test_customCredentialLayout() {
+            const m = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            tab(2);
+            const frame = item("editorFrame");
+            for (const type of ["new", "basic", "custom", "long"]) {
+                if (type !== "new") {
+                    const prefix = type === "basic" ? "Basic " : "Token ";
+                    const field = type === "long" ? "X-" + "long-name-".repeat(18) : "Authorization";
+                    m.draft.setValue(["request", "headers"], { [field]: prefix + "${WALLET:service}" });
+                }
+                waitForRendering(win.contentItem);
+                for (const name of ["credentialMode", "credentialBinding", "credentialKey", "credentialSecret", "storeSecret", "linkCredential", "unlinkCredential"]) {
+                    const control = item(name);
+                    if (control.visible)
+                        verify(control.mapToItem(frame, control.width, 0).x <= frame.width, type + " " + name);
+                }
+                verify(Fixture.screenshot(win, "credentials-" + type));
+            }
+        }
         function test_credentialModeEditsExistingAuthorization() {
             const manager = Fixture.manager;
             const path = ["request", "headers", "authorization"];
@@ -118,6 +257,7 @@ Item {
             mouseClick(item("saveTarget"));
             tryCompare(manager, "dirty", false);
             tab(2);
+            chooseBinding(1);
             const mode = item("credentialMode");
             compare(mode.currentIndex, 0);
             compare(item("credentialKey").text, "demo.api");
@@ -130,6 +270,7 @@ Item {
             compare(JSON.parse(Fixture.saved("a-valid.json")).request.headers.authorization, "Bearer " + reference);
             manager.request("select", Fixture.path("b-fields.json"));
             manager.request("select", Fixture.path("a-valid.json"));
+            chooseBinding(1);
             compare(mode.currentIndex, 1);
             mode.forceActiveFocus();
             keyClick(Qt.Key_Up);
@@ -139,10 +280,9 @@ Item {
             manager.draft.setValue(path, "Basic " + reference);
             mouseClick(item("saveTarget"));
             tryCompare(manager, "dirty", false);
+            chooseBinding(1);
             compare(mode.currentIndex, 2);
-            mode.forceActiveFocus();
-            keyClick(Qt.Key_Up);
-            compare(mode.currentIndex, 1);
+            verify(!mode.enabled);
             compare(manager.draft.stringValue(path), "Basic " + reference);
             verify(!manager.dirty);
         }

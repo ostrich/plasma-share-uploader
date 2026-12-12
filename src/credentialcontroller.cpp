@@ -1,9 +1,19 @@
 #include "credentialcontroller.h"
 #include "targetconfigparser.h"
 #include "jsonutils.h"
+#include <QJsonArray>
 #include <QRegularExpression>
+#include <QSet>
 
 namespace {
+enum Mode { ApiKey, Bearer, Basic, Custom };
+enum Location { Header, Query, Multipart, Form, Json, Endpoint };
+
+QString walletReference(const QString& key)
+{
+    return QStringLiteral("${WALLET:%1}").arg(key);
+}
+
 QStringList bindingPath(const QJsonObject& document, int mode, int location, const QString& field)
 {
     if (mode < 0 || mode > 2 || location < 0 || location > 4 || (mode == 0 && field.isEmpty()))
@@ -37,6 +47,9 @@ QStringList bindingPath(const QJsonObject& document, int mode, int location, con
             || (location == 4 && (type != QLatin1StringView("json") || !body.value(QStringLiteral("value")).isObject())))
             return {};
     }
+    // Creating a field must never convert a malformed section into an object.
+    const auto parent = ConfigJson::get(document, path.mid(0, path.size() - 1));
+    if (!parent.isUndefined() && !parent.isObject()) return {};
     return path;
 }
 }
@@ -46,30 +59,173 @@ CredentialController::CredentialController(TargetDraft* draft, CredentialStore* 
     , m_draft(draft)
     , m_store(store)
 {
-    connect(draft, &TargetDraft::documentChanged, this, &CredentialController::changed);
+    connect(draft, &TargetDraft::documentChanged, this, [this]() {
+        m_message.clear();
+        refreshBindings();
+        emit changed();
+    });
+    refreshBindings();
 }
-QStringList CredentialController::references() const
+
+bool CredentialController::Binding::authorization() const
 {
-    ParsedTargetConfig parsed;
-    TargetConfigParser::parse(m_draft->document(), &parsed);
-    return CredentialStore::walletKeys(parsed.request);
+    return location == Header && path.last().compare(QLatin1StringView("Authorization"), Qt::CaseInsensitive) == 0;
 }
+
+void CredentialController::refreshBindings()
+{
+    // Keep paths as components. Dots, slashes and numeric JSON keys are literal.
+    QList<Binding> bindings;
+    const auto request = m_draft->document().value(QStringLiteral("request")).toObject();
+    const QStringList base { QStringLiteral("request") };
+    const auto body = request.value(QStringLiteral("body")).toObject();
+    const auto json = body.value(QStringLiteral("value"));
+    auto scan = [&](auto&& self, const QJsonValue& value, const QStringList& path, int location) -> void {
+        if (value.isObject()) {
+            const auto object = value.toObject();
+            for (auto it = object.begin(); it != object.end(); ++it) {
+                if (location == Json || it.value().isString())
+                    self(self, it.value(), path + QStringList { it.key() }, location);
+            }
+        } else if (location == Json && value.isArray()) {
+            const auto array = value.toArray();
+            for (int i = 0; i < array.size(); ++i)
+                self(self, array.at(i), path + QStringList { QString::number(i) }, location);
+        } else if (value.isString()) {
+            static const QRegularExpression pattern(QStringLiteral(R"(\$\{WALLET:([A-Za-z0-9_.-]+)\})"));
+            const auto text = value.toString();
+            auto matches = pattern.globalMatch(text);
+            QSet<QString> seen;
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                const auto key = match.captured(1);
+                if (seen.contains(key)) continue;
+                seen.insert(key);
+                const auto token = match.captured();
+                int mode = Custom;
+                if (text == token)
+                    mode = ApiKey;
+                else if (location == Header && text.endsWith(token)) {
+                    const auto prefix = text.chopped(token.size()).toLower().simplified();
+                    if (match.capturedStart() > 0 && text.at(match.capturedStart() - 1).isSpace()) {
+                        if (prefix == QLatin1StringView("bearer")) mode = Bearer;
+                        if (prefix == QLatin1StringView("basic")) mode = Basic;
+                    }
+                }
+                const bool canUnlink = mode != Custom && location != Endpoint
+                    && (location != Json || (path.size() == 4 && json.isObject()));
+                bindings.append(Binding { path, key, mode, location, canUnlink });
+            }
+        }
+    };
+    const auto headers = QStringLiteral("headers");
+    const auto query = QStringLiteral("query");
+    const auto url = QStringLiteral("url");
+    scan(scan, request.value(headers).toObject(), base + QStringList { headers }, Header);
+    scan(scan, request.value(query).toObject(), base + QStringList { query }, Query);
+    scan(scan, request.value(url).toString(), base + QStringList { url }, Endpoint);
+    const auto type = body.value(QStringLiteral("type")).toString();
+    if (type == QLatin1StringView("json"))
+        scan(scan, json, base + QStringList { QStringLiteral("body"), QStringLiteral("value") }, Json);
+    else if (type == QLatin1StringView("multipart") || type == QLatin1StringView("form_urlencoded"))
+        scan(scan, body.value(QStringLiteral("fields")).toObject(), base + QStringList { QStringLiteral("body"), QStringLiteral("fields") },
+            type == QLatin1StringView("multipart") ? Multipart : Form);
+    if (bindings != m_bindings) {
+        m_bindings = std::move(bindings);
+        emit bindingsChanged();
+    }
+}
+
+QVariantList CredentialController::bindings() const
+{
+    const QStringList places { tr("Header"), tr("Query"), tr("Multipart"), tr("Form"), tr("JSON"), tr("Endpoint") };
+    QVariantList result;
+    for (const auto& b : m_bindings) {
+        auto field = b.path.last();
+        if (b.location == Json) {
+            auto parts = b.path.mid(3);
+            for (auto& part : parts)
+                part.replace(QLatin1Char('~'), QStringLiteral("~0")).replace(QLatin1Char('/'), QStringLiteral("~1"));
+            field = parts.isEmpty() ? tr("Entire body") : QLatin1Char('/') + parts.join(QLatin1Char('/'));
+        }
+        const auto label = places.at(b.location) + QLatin1Char(' ') + field + QStringLiteral("  ·  ") + b.key;
+        result.append(QVariantMap {
+            { QStringLiteral("label"), label }, { QStringLiteral("key"), b.key },
+            { QStringLiteral("field"), field }, { QStringLiteral("mode"), b.mode },
+            { QStringLiteral("location"), b.location },
+            { QStringLiteral("canSwitch"), b.authorization() && (b.mode == ApiKey || b.mode == Bearer) },
+            { QStringLiteral("canUnlink"), b.canUnlink }
+        });
+    }
+    return result;
+}
+
 QString CredentialController::suggestedKey() const
 {
-    // Prefer the exact Authorization binding over unrelated URL or header references.
-    const auto document = m_draft->document();
-    const auto path = bindingPath(document, 1, 0, {});
-    if (!path.isEmpty()) {
-        static const QRegularExpression authorization(
-            QStringLiteral(R"(\A(?:Bearer |Basic )?\$\{WALLET:([A-Za-z0-9_.-]+)\}\z)"));
-        const auto match = authorization.match(ConfigJson::get(document, path).toString());
-        if (match.hasMatch())
-            return match.captured(1);
-    }
-    const auto keys = references();
-    return keys.isEmpty() ? m_draft->document().value(QStringLiteral("id")).toString() + QStringLiteral(".api")
-                          : keys.first();
+    const auto base = m_draft->document().value(QStringLiteral("id")).toString() + QStringLiteral(".api");
+    QSet<QString> used;
+    for (const auto& binding : m_bindings) used.insert(binding.key);
+    auto key = base;
+    int n = 2;
+    while (used.contains(key))
+        key = base + QString::number(n++);
+    return key;
 }
+
+bool CredentialController::writable()
+{
+    if (busy() || !m_draft->editable() || !m_draft->hasObject())
+        return false;
+    if (m_draft->hasFormErrors()) {
+        m_message = tr("Finish incomplete table or JSON body edits first.");
+        emit changed();
+        return false;
+    }
+    return true;
+}
+
+void CredentialController::setBearer(int index, bool enabled)
+{
+    if (!writable() || index < 0 || index >= m_bindings.size()) return;
+    const auto binding = m_bindings.at(index);
+    if (!binding.authorization() || (binding.mode != ApiKey && binding.mode != Bearer)
+        || bindingPath(m_draft->document(), Bearer, Header, {}) != binding.path)
+        return;
+    if (enabled != (binding.mode == Bearer))
+        m_draft->setField(binding.path, (enabled ? QStringLiteral("Bearer ") : QString()) + walletReference(binding.key));
+}
+
+void CredentialController::useBinding(int index, const QString& key, const QString& secret, const QString& username, bool saveSecret)
+{
+    if (!writable() || index < 0 || index >= m_bindings.size()) return;
+    const auto binding = m_bindings.at(index);
+    if (binding.location == Header && bindingPath(m_draft->document(), ApiKey, Header, binding.path.last()) != binding.path) {
+        m_message = tr("Resolve duplicate header names in Request first.");
+        emit changed();
+        return;
+    }
+    // Rotate a secret without rewriting the request. When changing keys, only
+    // replace this placeholder in this field, preserving any custom syntax.
+    auto value = m_draft->stringValue(binding.path);
+    value.replace(walletReference(binding.key), walletReference(key));
+    apply(binding.path, value, binding.mode, key, secret, username, saveSecret);
+}
+
+void CredentialController::unlink(int index)
+{
+    if (!writable() || index < 0 || index >= m_bindings.size()) return;
+    const auto binding = m_bindings.at(index);
+    if (!binding.canUnlink) return;
+    if (bindingPath(m_draft->document(), ApiKey, binding.location, binding.path.last()) != binding.path) {
+        m_message = tr("No unique request field matches that name and placement.");
+        emit changed();
+        return;
+    }
+    m_draft->removeField(binding.path);
+    m_message = tr("Request field removed from the draft. The stored credential is retained.");
+    emit changed();
+}
+
 void CredentialController::reset()
 {
     ++m_generation;
@@ -109,16 +265,10 @@ void CredentialController::check()
             emit changed();
         });
 }
-void CredentialController::bind(int mode, int location, const QString& field, const QString& key, const QString& secret,
+void CredentialController::addBinding(int mode, int location, const QString& field, const QString& key, const QString& secret,
     const QString& username, bool saveSecret)
 {
-    if (busy() || !m_draft->editable() || !m_draft->hasObject())
-        return;
-    if (m_draft->hasFormErrors()) {
-        m_message = tr("Repair incomplete table or JSON body edits before binding credentials.");
-        emit changed();
-        return;
-    }
+    if (!writable()) return;
     if (!CredentialStore::validKey(key) || (mode == 0 && field.isEmpty()) || mode < 0 || mode > 2 || location < 0
         || location > 4) {
         m_message = tr("Enter a valid credential name and request field.");
@@ -131,23 +281,37 @@ void CredentialController::bind(int mode, int location, const QString& field, co
         emit changed();
         return;
     }
-    if (saveSecret && (secret.isEmpty() || (mode == 2 && username.contains(QLatin1Char(':'))))) {
+    const auto old = ConfigJson::get(m_draft->document(), path);
+    if (!old.isUndefined() && !(old.isString() && old.toString().isEmpty())) {
+        m_message = tr("This field is in use. Select its binding or clear the field in Request first.");
+        emit changed();
+        return;
+    }
+    const auto prefix = mode == Bearer ? QStringLiteral("Bearer ") : mode == Basic ? QStringLiteral("Basic ") : QString();
+    apply(path, prefix + walletReference(key), mode, key, secret, username, saveSecret);
+}
+
+void CredentialController::apply(const QStringList& path, const QString& reference, int mode, const QString& key,
+    const QString& secret, const QString& username, bool saveSecret)
+{
+    if (!CredentialStore::validKey(key)) {
+        m_message = tr("Enter a valid credential name.");
+        emit changed();
+        return;
+    }
+    if (saveSecret && (secret.isEmpty() || (mode == Basic && username.contains(QLatin1Char(':'))))) {
         m_message = tr("Enter a nonempty secret. A basic-auth username cannot contain a colon.");
         emit changed();
         return;
     }
-    QString reference = QStringLiteral("${WALLET:%1}").arg(key);
     QString value = secret;
-    if (mode == 1)
-        reference.prepend(QStringLiteral("Bearer "));
-    if (mode == 2) {
-        reference.prepend(QStringLiteral("Basic "));
+    if (mode == Basic)
         value = QString::fromLatin1((username + QLatin1Char(':') + secret).toUtf8().toBase64());
-    }
+    const bool walletOnly = m_draft->stringValue(path) == reference;
     const auto revision = m_draft->revision();
     const auto generation = begin(Operation::Binding);
     if (!current(generation)) return;
-    auto apply = [this, revision, generation, path, reference, saveSecret](const QString& error) {
+    auto apply = [this, revision, generation, path, reference, saveSecret, walletOnly](const QString& error) {
         if (!finish(generation)) return;
         if (!error.isEmpty()) {
             m_message = error;
@@ -156,16 +320,17 @@ void CredentialController::bind(int mode, int location, const QString& field, co
         }
         emit clearSecret();
         if (!current(generation)) return;
-        if (revision != m_draft->revision())
+        if (walletOnly)
+            m_message = saveSecret ? tr("Secret stored in KWallet. The request was left unchanged.")
+                                   : tr("This credential is available in KWallet.");
+        else if (revision != m_draft->revision())
             m_message = tr(
                 "Credential ready, but the draft changed. Use existing credential to bind it to the intended target.");
         else {
-            const auto previous = m_draft->revision();
             m_draft->setField(path, reference);
             if (!current(generation)) return;
             m_message = saveSecret ? tr("Secret stored in KWallet. ") : QString();
-            m_message += previous == m_draft->revision() ? tr("This draft already uses that credential.")
-                                                       : tr("Save the target to apply the new reference.");
+            m_message += tr("Save the target to apply the new reference.");
         }
         emit changed();
     };
@@ -187,26 +352,6 @@ void CredentialController::remove(const QString& key)
         emit changed();
     });
 }
-void CredentialController::removeBinding(int mode, int location, const QString& field)
-{
-    if (busy() || !m_draft->editable() || !m_draft->hasObject())
-        return;
-    if (m_draft->hasFormErrors()) {
-        m_message = tr("Repair incomplete table or JSON body edits before removing a request field.");
-        emit changed();
-        return;
-    }
-    const auto path = bindingPath(m_draft->document(), mode, location, field);
-    if (path.isEmpty() || ConfigJson::get(m_draft->document(), path).isUndefined()) {
-        m_message = tr("No unique request field matches that name and placement.");
-        emit changed();
-        return;
-    }
-    m_draft->removeField(path);
-    m_message = tr("Request field removed from the draft. The stored credential is retained.");
-    emit changed();
-}
-
 quint64 CredentialController::begin(Operation operation)
 {
     const auto generation = ++m_generation;

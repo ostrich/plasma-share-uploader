@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Keep Credentials in sync with imported targets and Request or JSON edits.
+  Replacing a wallet secret preserves the authentication scheme and custom
+  request fields. Choose which reference to edit when a target has several.
+
 ## 1.1.0
 
 - Keep settings controls reachable in compact windows and at larger font sizes.

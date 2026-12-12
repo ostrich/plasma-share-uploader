@@ -9,136 +9,188 @@ FormPage {
     required property CredentialController controller
     required property TargetDraft draft
     readonly property bool writable: draft.editable && draft.hasObject && !draft.formErrors && !controller.busy
+    readonly property var bindings: controller.bindings
+    // A negative selection requires an explicit choice. The last entry adds a field.
+    property int selection: -1
+    readonly property var binding: bindings[selection] ?? null
+    readonly property bool adding: selection === bindings.length
+    readonly property bool chosen: binding !== null || adding
+    readonly property bool changingKey: binding !== null && key.text !== binding.key
+    readonly property bool walletOnly: binding !== null && !changingKey
+    readonly property bool basic: mode.currentIndex === 2
+    readonly property list<string> places: [qsTr("Header"), qsTr("Query parameter"), qsTr("Multipart field"),
+        qsTr("URL encoded form field"), qsTr("JSON body"), qsTr("Endpoint URL")]
 
-    // Only reuse an unambiguous Authorization binding for the selected wallet key.
-    function authorizationBinding() {
-        const headers = draft.document.request?.headers ?? {};
-        const names = Object.keys(headers).filter(name => name.toLowerCase() === "authorization");
-        if (names.length !== 1)
-            return null;
-        const name = names[0];
-        const reference = "${WALLET:" + key.text + "}";
-        const index = [reference, "Bearer " + reference, "Basic " + reference].indexOf(headers[name]);
-        return index < 0 ? null : { name, reference, index };
+    function selectBinding(index: int) {
+        store.close();
+        forget.close();
+        secret.clear();
+        username.clear();
+        selection = index;
+        const entry = controller.bindings[index];
+        mode.currentIndex = entry?.mode ?? 0;
+        location.currentIndex = entry?.location ?? 0;
+        field.text = entry?.field ?? "Authorization";
+        key.manual = false;
+        key.text = entry?.key ?? (index < 0 ? "" : controller.suggestedKey);
     }
 
     function resetInputs() {
-        secret.clear();
-        username.clear();
-        location.currentIndex = 0;
-        field.text = "Authorization";
-        key.manual = false;
-        key.text = controller.suggestedKey;
-        mode.currentIndex = authorizationBinding()?.index ?? 0;
+        selectBinding(controller.bindings.length > 1 ? -1 : 0);
+    }
+
+    function apply(saveSecret: bool) {
+        if (!writable || !chosen)
+            return;
+        const value = saveSecret ? secret.text : "";
+        if (adding)
+            controller.addBinding(mode.currentIndex, location.currentIndex, field.text, key.text, value, username.text, saveSecret);
+        else
+            controller.useBinding(selection, key.text, value, username.text, saveSecret);
     }
 
     Component.onCompleted: resetInputs()
 
     Connections {
+        target: root.controller
+
         function onChanged() {
-            if (!key.manual)
+            if (root.adding && !key.manual)
                 key.text = root.controller.suggestedKey;
         }
         function onClearSecret() {
             secret.clear();
+            username.clear();
+        }
+        function onBindingsChanged() {
+            root.resetInputs();
         }
         function onResetRequested() {
             root.resetInputs();
         }
+    }
 
-        target: root.controller
-    }
     Label {
         Layout.columnSpan: 2
         Layout.fillWidth: true
-        text: qsTr("Anonymous targets need no credentials. Secrets are stored in KWallet; JSON contains ${WALLET:name} references. Environment references remain available in Request. Credentials are shared by name, including across duplicated targets.")
-        textFormat: Text.PlainText
-        wrapMode: Text.WordWrap
-    }
-    Label {
-        Layout.columnSpan: 2
-        Layout.fillWidth: true
-        text: qsTr("Wallet references in draft: %1").arg(root.controller.references.length ? root.controller.references.join(", ") : qsTr("none"))
+        text: !root.draft.hasObject ? qsTr("Repair the target in JSON before configuring credentials.")
+            : root.draft.formErrors ? qsTr("Finish incomplete entries before editing credentials. Use Details to find them.")
+            : !root.draft.editable ? qsTr("This target is read-only. Customize it or set up a copy to edit credentials.")
+            : !root.chosen ? qsTr("Choose a request field to edit. Each field may use a different wallet credential.")
+            : root.adding ? qsTr("Add a KWallet reference to a request field. Anonymous targets need no credentials.")
+            : root.binding.mode === 3 ? qsTr("The request uses a custom expression. Changing the wallet name preserves the surrounding text.")
+            : qsTr("Store a secret under the current name to keep the request unchanged. Choose a new name to use a separate credential.")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
+
     Label {
+        visible: root.bindings.length > 0
+        text: qsTr("Request field")
+    }
+    ComboBox {
+        id: selector
+
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: root.bindings.length > 0
+        objectName: "credentialBinding"
+        enabled: !root.controller.busy
+        model: root.bindings.map(entry => entry.label).concat(root.draft.editable ? [qsTr("Add a new binding…")] : [])
+        currentIndex: root.selection
+        displayText: currentIndex < 0 ? qsTr("Choose a binding…") : currentText
+        ToolTip.text: displayText
+        ToolTip.visible: hovered
+
+        onActivated: index => root.selectBinding(index)
+    }
+
+    Label {
+        visible: root.chosen
         text: qsTr("Authentication")
-        textFormat: Text.PlainText
     }
     ComboBox {
         id: mode
-        objectName: "credentialMode"
 
         Layout.fillWidth: true
-        enabled: root.writable
-        model: [qsTr("API key"), qsTr("Bearer token"), qsTr("Basic authentication")]
+        objectName: "credentialMode"
+        visible: root.chosen
+        enabled: root.writable && (root.adding || (root.binding?.canSwitch === true && !root.changingKey && !secret.text.length))
+        model: root.adding ? [qsTr("API key"), qsTr("Bearer token"), qsTr("Basic authentication")]
+            : root.binding?.canSwitch ? [qsTr("API key"), qsTr("Bearer token")]
+            : [qsTr("API key"), qsTr("Bearer token"), qsTr("Basic authentication"), qsTr("Custom expression")]
 
-        onActivated: {
-            const binding = root.authorizationBinding();
-            // Basic credentials store an encoded username/password and cannot be converted here.
-            if (binding && binding.index < 2 && currentIndex < 2 && location.currentIndex === 0
-                    && field.text.toLowerCase() === "authorization" && !secret.text.length) {
-                root.draft.setValue(["request", "headers", binding.name],
-                                    (currentIndex === 1 ? "Bearer " : "") + binding.reference);
-            }
-            if (currentIndex > 0) {
+        onActivated: index => {
+            if (root.binding) {
+                const selected = root.selection;
+                root.controller.setBearer(selected, index === 1);
+                root.selectBinding(selected);
+            } else {
+                if (index !== 2)
+                    username.clear();
+                if (index === 0)
+                    return;
                 location.currentIndex = 0;
                 field.text = "Authorization";
             }
         }
     }
     Label {
+        visible: root.adding
         text: qsTr("Place in")
-        textFormat: Text.PlainText
     }
     ComboBox {
         id: location
 
         Layout.fillWidth: true
+        objectName: "credentialLocation"
+        visible: root.adding
         enabled: root.writable && mode.currentIndex === 0
-        model: [qsTr("Header"), qsTr("Query parameter"), qsTr("Multipart field"), qsTr("URL encoded form field"), qsTr("JSON object field")]
+        model: root.places.slice(0, 5)
     }
     Label {
+        visible: root.adding
         text: qsTr("Field name")
-        textFormat: Text.PlainText
     }
     TextField {
         id: field
 
         Layout.fillWidth: true
+        objectName: "credentialField"
+        visible: root.adding
         enabled: root.writable && mode.currentIndex === 0
-        text: "Authorization"
     }
     Label {
-        text: qsTr("Wallet credential name")
-        textFormat: Text.PlainText
+        visible: root.chosen
+        text: qsTr("Wallet name")
     }
     TextField {
         id: key
 
         property bool manual: false
-        objectName: "credentialKey"
-        onTextEdited: manual = true
 
         Layout.fillWidth: true
-        enabled: root.writable
+        objectName: "credentialKey"
+        visible: root.chosen
+        readOnly: !root.writable
+
+        onTextEdited: manual = true
     }
     Label {
+        visible: root.chosen && root.basic && root.draft.editable
         text: qsTr("Username")
-        textFormat: Text.PlainText
-        visible: mode.currentIndex === 2
     }
     TextField {
         id: username
 
         Layout.fillWidth: true
+        objectName: "credentialUsername"
         enabled: root.writable
-        visible: mode.currentIndex === 2
+        visible: root.chosen && root.basic && root.draft.editable
     }
     Label {
-        text: qsTr("Secret / password")
-        textFormat: Text.PlainText
+        visible: root.chosen && root.draft.editable
+        text: root.basic ? qsTr("Password") : qsTr("Secret")
     }
     TextField {
         id: secret
@@ -146,55 +198,82 @@ FormPage {
         Layout.fillWidth: true
         echoMode: TextInput.Password
         enabled: root.writable
+        visible: root.chosen && root.draft.editable
         objectName: "credentialSecret"
+        placeholderText: root.basic ? qsTr("Password for the username above") : qsTr("Enter the value without an authentication prefix")
     }
     RowLayout {
         Layout.columnSpan: 2
-        enabled: root.writable
+        visible: root.chosen && root.draft.editable
+        enabled: root.writable && key.text.length > 0
 
         Button {
             objectName: "storeSecret"
-            text: qsTr("Store secret and use…")
-            enabled: key.text.length > 0 && secret.text.length > 0
+            text: root.walletOnly ? qsTr("Store secret…") : qsTr("Store and link…")
+            enabled: secret.text.length > 0
             onClicked: store.open()
         }
         Button {
+            objectName: "linkCredential"
+            visible: !root.walletOnly
+            enabled: !secret.text.length && !username.text.length
             text: qsTr("Use existing credential")
-
-            onClicked: root.controller.bind(mode.currentIndex, location.currentIndex, field.text, key.text, "", "", false)
+            onClicked: root.apply(false)
         }
     }
-    Button {
-        Layout.columnSpan: 2
-        enabled: root.writable && field.text.length > 0
-        text: qsTr("Remove this request field")
 
-        onClicked: root.controller.removeBinding(mode.currentIndex, location.currentIndex, field.text)
-    }
-    Button {
-        Layout.columnSpan: 2
-        enabled: root.writable
-        text: qsTr("Forget stored credential…")
-
-        onClicked: {
-            forget.credentialName = key.text;
-            forget.open();
-        }
-    }
-    Button {
-        Layout.columnSpan: 2
-        enabled: !root.controller.busy
-        text: qsTr("Check credentials")
-
-        onClicked: root.controller.check()
-    }
     Label {
         Layout.columnSpan: 2
         Layout.fillWidth: true
+        visible: text.length > 0
         text: root.controller.message
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
+    RowLayout {
+        Layout.columnSpan: 2
+        Button {
+            enabled: !root.controller.busy && root.draft.hasObject && !root.draft.formErrors
+            text: qsTr("Check credentials")
+            onClicked: root.controller.check()
+        }
+        Button {
+            objectName: "unlinkCredential"
+            visible: root.binding?.canUnlink === true && root.draft.editable
+            enabled: root.writable && root.walletOnly
+            text: qsTr("Remove request field")
+            onClicked: root.controller.unlink(root.selection)
+        }
+    }
+    Button {
+        Layout.columnSpan: 2
+        visible: root.chosen && root.draft.editable
+        enabled: root.writable && key.text.length > 0
+        text: qsTr("Forget stored credential…")
+        onClicked: forget.open()
+    }
+
+    component ConfirmationText: ScrollView {
+        id: scroll
+
+        property alias text: message.text
+
+        leftPadding: 16
+        rightPadding: 16
+        topPadding: 8
+        bottomPadding: 8
+        implicitHeight: Math.min(message.implicitHeight, 260) + topPadding + bottomPadding
+        contentWidth: availableWidth
+        clip: true
+
+        Label {
+            id: message
+            width: scroll.availableWidth
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+    }
+
     Dialog {
         id: store
 
@@ -203,21 +282,18 @@ FormPage {
         objectName: "confirmStore"
         standardButtons: Dialog.Save | Dialog.Cancel
         title: qsTr("Store secret in KWallet?")
-        width: Math.min(500, Overlay.overlay.width - 40)
+        width: Math.min(520, Overlay.overlay.width - 40)
 
-        onAccepted: root.controller.bind(mode.currentIndex, location.currentIndex, field.text, key.text, secret.text, username.text, true)
+        onAccepted: root.apply(true)
 
-        Label {
-            text: qsTr("This immediately replaces any secret named “%1” for every target that uses it. Discarding this draft cannot undo the change. To keep a separate secret, cancel and choose a new name.").arg(key.text)
-            textFormat: Text.PlainText
-            width: parent.width
-            wrapMode: Text.Wrap
+        contentItem: ConfirmationText {
+            text: qsTr("Saving “%1” immediately replaces its secret for every target using that name. Discarding the draft cannot undo this.").arg(key.text)
+                + "\n\n" + (root.walletOnly ? qsTr("The request will stay unchanged.")
+                    : qsTr("The draft will link %1 to this name. Save the target to apply the link.").arg(root.binding?.label ?? (location.currentText + " " + field.text)))
         }
     }
     Dialog {
         id: forget
-
-        property string credentialName
 
         anchors.centerIn: Overlay.overlay
         modal: true
@@ -225,13 +301,10 @@ FormPage {
         title: qsTr("Forget credential")
         width: Math.min(500, Overlay.overlay.width - 40)
 
-        onAccepted: root.controller.remove(credentialName)
+        onAccepted: root.controller.remove(key.text)
 
-        Label {
-            text: qsTr("Remove '%1' from KWallet? Other targets referencing this name will need a replacement.").arg(forget.credentialName)
-            textFormat: Text.PlainText
-            width: parent.width
-            wrapMode: Text.Wrap
+        contentItem: ConfirmationText {
+            text: qsTr("Remove “%1” from KWallet? Other targets referencing this name will need a replacement.").arg(key.text)
         }
     }
 }

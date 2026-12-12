@@ -1,3 +1,4 @@
+#include "memorycredentials.h"
 #include "jsonutils.h"
 #include "targetmanagercontroller.h"
 #include <QAbstractItemModelTester>
@@ -17,31 +18,6 @@
 #include <QtTest>
 #include <sys/stat.h>
 #include <unistd.h>
-
-class MemoryCredentials final : public CredentialStore {
-public:
-    Values values;
-    int reads = 0;
-    void read(const QStringList& keys, QObject* context, ReadCallback callback) override
-    {
-        ++reads;
-        Values result;
-        QString error;
-        for (const auto& key : keys) {
-            if (!values.contains(key)) {
-                error = QStringLiteral("Missing credential: ") + key;
-                break;
-            }
-            result.insert(key, values.value(key));
-        }
-        QTimer::singleShot(0, context, [callback, result, error]() { callback(result, error); });
-    }
-    void write(const QString& key, const QString& value, QObject* context, WriteCallback callback) override
-    {
-        values.insert(key, value);
-        QTimer::singleShot(0, context, [callback]() { callback({ }); });
-    }
-};
 
 // Deliberately deliver callbacks even after their context was retired.
 class DeferredCredentials final : public CredentialStore {
@@ -104,6 +80,7 @@ private slots:
     void testFeedbackAndPointerSelection();
     void reviewRegressionCases();
     void credentialFieldsRespectPlacementAndCase();
+    void credentialBindingLocations();
     void redactStructuredSecretsAndEncodedQueries();
     void targetFileBoundaries();
     void relativeLinksKeepDestination();
@@ -634,7 +611,7 @@ void TargetManagerTest::credentialHelpersStoreReferencesAndHandleDraftChanges()
     TargetDraft draft;
     draft.load(QJsonDocument(target()).toJson());
     CredentialController panel(&draft, &credentials);
-    panel.bind(1, 0, QStringLiteral("Authorization"), QStringLiteral("demo"), QStringLiteral("secret-one"), { }, true);
+    panel.addBinding(1, 0, QStringLiteral("Authorization"), QStringLiteral("demo"), QStringLiteral("secret-one"), { }, true);
     QTRY_VERIFY(!panel.busy());
     QCOMPARE(credentials.values.value(QStringLiteral("demo")), QStringLiteral("secret-one"));
     QCOMPARE(ConfigJson::get(draft.document(),
@@ -642,19 +619,19 @@ void TargetManagerTest::credentialHelpersStoreReferencesAndHandleDraftChanges()
                  .toString(),
         QStringLiteral("Bearer ${WALLET:demo}"));
     QVERIFY(!draft.bytes().contains("secret-one"));
-    panel.bind(1, 0, { }, QStringLiteral("other"), QStringLiteral("secret-two"), { }, true);
+    panel.useBinding(0, QStringLiteral("other"), QStringLiteral("secret-two"), { }, true);
     draft.setValue({ QStringLiteral("description") }, QStringLiteral("Changed while waiting"));
     QTRY_VERIFY(!panel.busy());
     QVERIFY(!draft.bytes().contains("WALLET:other"));
     QVERIFY(panel.message().contains(QStringLiteral("draft changed")));
-    panel.bind(1, 0, { }, QStringLiteral("other"), { }, { }, false);
+    panel.useBinding(0, QStringLiteral("other"), { }, { }, false);
     draft.load(QJsonDocument(target()).toJson());
     panel.reset();
     QTRY_VERIFY(!panel.busy());
     QVERIFY(panel.message().isEmpty());
     QVERIFY(!draft.bytes().contains("WALLET:other"));
     draft.setBodyType(QStringLiteral("json"));
-    panel.bind(0, 4, QStringLiteral("token"), QStringLiteral("demo"), { }, { }, false);
+    panel.addBinding(0, 4, QStringLiteral("token"), QStringLiteral("demo"), { }, { }, false);
     QTRY_VERIFY(!panel.busy());
     QCOMPARE(
         ConfigJson::get(draft.document(),
@@ -836,7 +813,7 @@ void TargetManagerTest::credentialResetRetiresOperations()
     QVERIFY(panel.message().isEmpty());
     credentials.reads.at(1)({}, {});
     QVERIFY(!panel.busy());
-    panel.bind(1, 0, {}, QStringLiteral("demo"), QStringLiteral("secret"), {}, true);
+    panel.addBinding(1, 0, {}, QStringLiteral("demo"), QStringLiteral("secret"), {}, true);
     panel.reset();
     panel.remove(QStringLiteral("demo"));
     credentials.writes.at(0)({});
@@ -917,6 +894,63 @@ void TargetManagerTest::resettingPreviewRemovesOwnedFiles()
     QVERIFY(!QFileInfo::exists(second));
 }
 
+void TargetManagerTest::credentialBindingLocations()
+{
+    TargetDraft draft;
+    MemoryCredentials credentials;
+    CredentialController panel(&draft, &credentials);
+    using namespace Qt::StringLiterals;
+    struct Case {
+        int location;
+        QString body;
+        QStringList path;
+        QString expression;
+    };
+    const QList<Case> cases {
+        { 0, {}, { u"headers"_s, u"X-Key"_s }, u"${WALLET:old}"_s },
+        { 0, {}, { u"headers"_s, u"AUTHORIZATION"_s }, u"bEaReR  ${WALLET:old}"_s },
+        { 1, {}, { u"query"_s, u"api.key"_s }, u"${WALLET:old}"_s },
+        { 2, u"multipart"_s, { u"body"_s, u"fields"_s, u"token"_s }, u"${WALLET:old}"_s },
+        { 3, u"form_urlencoded"_s, { u"body"_s, u"fields"_s, u"token"_s }, u"${WALLET:old}"_s },
+        { 4, u"json"_s, { u"body"_s, u"value"_s, u"0"_s, u"a/b~c"_s }, u"Token ${WALLET:old}"_s },
+        { 5, {}, { u"url"_s }, u"https://example.invalid/?id=${WALLET:old}"_s },
+    };
+    for (const auto& test : cases) {
+        draft.load(QJsonDocument(target()).toJson());
+        if (!test.body.isEmpty()) draft.setBodyType(test.body);
+        if (test.location == 4) draft.setJsonBody(u"[{}]"_s);
+        const auto path = QStringList { u"request"_s } + test.path;
+        draft.setField(path, test.expression);
+        QCOMPARE(panel.bindings().size(), 1);
+        QCOMPARE(panel.bindings().first().toMap().value(u"location"_s).toInt(), test.location);
+        const auto before = draft.bytes();
+        panel.useBinding(0, u"old"_s, u"dummy"_s, {}, true);
+        QTRY_VERIFY(!panel.busy());
+        QCOMPARE(draft.bytes(), before);
+        credentials.values.insert(u"new"_s, u"replacement"_s);
+        panel.useBinding(0, u"new"_s, {}, {}, false);
+        QTRY_VERIFY(!panel.busy());
+        QCOMPARE(draft.stringValue(path), QString(test.expression).replace(u"WALLET:old"_s, u"WALLET:new"_s));
+        panel.unlink(0);
+        QCOMPARE(panel.bindings().isEmpty(), test.location < 4);
+    }
+
+    draft.load(QJsonDocument(target()).toJson());
+    const QStringList auth { u"request"_s, u"headers"_s, u"Authorization"_s };
+    draft.setField(auth, u"Basic ${WALLET:account}"_s);
+    panel.useBinding(0, u"account"_s, u"dummy"_s, u"user"_s, true);
+    QTRY_VERIFY(!panel.busy());
+    QCOMPARE(credentials.values.value(u"account"_s), QString::fromLatin1(QByteArray("user:dummy").toBase64()));
+    QCOMPARE(draft.stringValue(auth), u"Basic ${WALLET:account}"_s);
+
+    draft.setField(auth, u"Token ${WALLET:a} ${WALLET:b} ${WALLET:a}"_s);
+    QCOMPARE(panel.bindings().size(), 2);
+    panel.useBinding(0, u"new"_s, {}, {}, false);
+    QTRY_VERIFY(!panel.busy());
+    panel.unlink(0);
+    QCOMPARE(draft.stringValue(auth), u"Token ${WALLET:new} ${WALLET:b} ${WALLET:new}"_s);
+}
+
 void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
 {
     HttpCaptureServer server;
@@ -928,8 +962,15 @@ void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
     CredentialController panel(&draft, &credentials);
     const QStringList headers {QStringLiteral("request"), QStringLiteral("headers")};
     draft.setField(headers, QJsonObject{{QStringLiteral("authorization"), QStringLiteral("old")}});
-    panel.bind(1, 0, {}, QStringLiteral("demo"), QStringLiteral("fresh"), {}, true);
+    panel.addBinding(1, 0, {}, QStringLiteral("demo"), QStringLiteral("blocked"), {}, true);
+    QVERIFY(!panel.busy());
+    QVERIFY(credentials.values.isEmpty());
+    QCOMPARE(draft.stringValue(headers + QStringList { QStringLiteral("authorization") }), QStringLiteral("old"));
+    draft.setField(headers, QJsonObject{{QStringLiteral("authorization"), QStringLiteral("Bearer ${WALLET:demo}")}});
+    const auto original = draft.bytes();
+    panel.useBinding(0, QStringLiteral("demo"), QStringLiteral("fresh"), {}, true);
     QTRY_VERIFY(!panel.busy());
+    QCOMPARE(draft.bytes(), original);
     const auto updated = ConfigJson::get(draft.document(), headers).toObject();
     QCOMPARE(updated.size(), 1);
     QCOMPARE(updated.value(QStringLiteral("authorization")).toString(), QStringLiteral("Bearer ${WALLET:demo}"));
@@ -938,7 +979,7 @@ void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
     QTRY_VERIFY(!runner.busy());
     QCOMPARE(server.requests().size(), 1);
     QCOMPARE(server.requests().first().headers.value("authorization"), QByteArray("Bearer fresh"));
-    panel.removeBinding(1, 0, {});
+    panel.unlink(0);
     QVERIFY(ConfigJson::get(draft.document(), headers).toObject().isEmpty());
     draft.setField(headers, QJsonObject{{QStringLiteral("Authorization"), QStringLiteral("a")},
         {QStringLiteral("authorization"), QStringLiteral("b")}});
@@ -949,8 +990,9 @@ void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
         draft.setJsonBody(text);
         QVERIFY(draft.problems().isEmpty());
         const auto before = draft.bytes();
-        panel.removeBinding(0, 4, QStringLiteral("0"));
-        panel.removeBinding(0, 2, QStringLiteral("token"));
+        panel.addBinding(0, 4, QStringLiteral("0"), QStringLiteral("demo"), {}, {}, false);
+        panel.addBinding(0, 2, QStringLiteral("token"), QStringLiteral("demo"), {}, {}, false);
+        QVERIFY(!panel.busy());
         QCOMPARE(draft.bytes(), before);
     }
 }

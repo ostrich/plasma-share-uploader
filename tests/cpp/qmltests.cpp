@@ -1,3 +1,4 @@
+#include "memorycredentials.h"
 #include "uifixture.h"
 #include "quicktestutils.h"
 #include "targetmanagercontroller.h"
@@ -48,7 +49,9 @@ void UiFixture::reset()
     const QString sample = QStringLiteral(IMSHARE_TEST_SOURCE_DIR "/../targets/catbox.json");
     QFile::copy(sample, presets + QStringLiteral("/catbox.json"));
     QFile::copy(sample, presets + QStringLiteral("/examples/template.json"));
-    m_manager = std::make_unique<TargetManagerController>(presets, active);
+    auto* wallet = new MemoryCredentials;
+    m_manager = std::make_unique<TargetManagerController>(presets, active, nullptr, wallet);
+    wallet->setParent(m_manager.get());
     emit changed();
 }
 
