@@ -1,4 +1,6 @@
 #include "targetmanagercontroller.h"
+#include "apppreferences.h"
+#include "targeticonprovider.h"
 #include "jsonutils.h"
 #include <QDesktopServices>
 #include <QDir>
@@ -620,4 +622,48 @@ void TargetManagerController::activateIssue(int index)
     if (index < 0 || index >= list.size()) return;
     const auto issue = list.at(index).toMap();
     emit focusIssue(issue.value(QStringLiteral("tab")).toInt(), issue.value(QStringLiteral("path")).toStringList());
+}
+
+QVariantMap TargetManagerController::openPreferences()
+{
+    using namespace Qt::StringLiterals;
+    QString error;
+    const auto settings = AppPreferences::load(&m_preferencesSnapshot, &error);
+    QStringList ids { QString() };
+    QStringList labels { tr("None") };
+    for (const auto& entry : m_entries) {
+        if (entry.kind != TargetFileStore::Kind::Active || !entry.problems.isEmpty()) continue;
+        const auto id = entry.object.value(u"id").toString();
+        if (ids.contains(id)) continue;
+        ids << id;
+        labels << tr("%1 (%2)").arg(TargetListModel::displayName(entry.object, entry.path), id);
+    }
+    if (!ids.contains(settings.preferredTarget)) {
+        ids << settings.preferredTarget;
+        labels << tr("%1 (unavailable)").arg(settings.preferredTarget);
+    }
+    return { { u"values"_s, settings.toJson().toVariantMap() }, { u"defaults"_s, AppPreferences().toJson().toVariantMap() },
+        { u"ids"_s, ids }, { u"labels"_s, labels }, { u"error"_s, error } };
+}
+
+QString TargetManagerController::savePreferences(const QVariantMap& values, bool clearIcons)
+{
+    const auto object = QJsonObject::fromVariantMap(values);
+    const auto settings = AppPreferences::fromJson(object);
+    if (settings.toJson() != object) return tr("Check the preference values before saving.");
+    const auto error = settings.save(m_preferencesSnapshot);
+    if (!error.isEmpty()) return error;
+    if (clearIcons && !TargetIconProvider::clearCache()) {
+        AppPreferences::load(&m_preferencesSnapshot);
+        return tr("Preferences saved, but some cached icons could not be removed.");
+    }
+    m_message = tr("Preferences saved. Changes take effect on the next share.");
+    emit changed();
+    return {};
+}
+
+QString TargetManagerController::linkPreview(const QVariantMap& values) const
+{
+    return AppPreferences::fromJson(QJsonObject::fromVariantMap(values)).clipboardText(
+        { QStringLiteral("https://example.org/one"), QStringLiteral("https://example.org/two") });
 }

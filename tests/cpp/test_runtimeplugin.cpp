@@ -5,6 +5,7 @@
 #include <Purpose/AlternativesModel>
 #include <Purpose/Job>
 #include <QApplication>
+#include <QClipboard>
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QJsonDocument>
@@ -50,6 +51,15 @@ void RuntimePluginTest::controllerLifecycle()
     const QString configRoot = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/plasma-share-uploader");
     QVERIFY(QDir().mkpath(configRoot + QStringLiteral("/targets")));
+    QFile settings(configRoot + QStringLiteral("/settings.json"));
+    QFile::remove(settings.fileName());
+    auto writePreferences = [&]() {
+        QVERIFY(settings.open(QIODevice::WriteOnly));
+        settings.write(R"({"copyLinks":false,"notifySuccess":false})");
+        settings.close();
+    };
+    if (linkedPreset) writePreferences();
+    QGuiApplication::clipboard()->setText(QStringLiteral("unchanged"));
     const QString activeFile = configRoot + QStringLiteral("/targets/raw.json");
     QFile::remove(activeFile);
     const QString presetFile = dir.filePath(QStringLiteral("preset.json"));
@@ -121,6 +131,7 @@ void RuntimePluginTest::controllerLifecycle()
     };
     QVERIFY(picker->findChild<QQuickItem*>(QStringLiteral("configureTargets"))->isEnabled());
     if (startEmpty && !cancelPicker) {
+        writePreferences();
         QFile added(activeFile);
         QVERIFY(added.open(QIODevice::WriteOnly));
         added.write(QJsonDocument(config).toJson());
@@ -138,6 +149,8 @@ void RuntimePluginTest::controllerLifecycle()
     QCOMPARE(server.requests().size(), cancelPicker ? 0 : 1);
     if (!cancelPicker) {
         QCOMPARE(server.requests().first().body, QByteArray("plugin body"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), linkedPreset || startEmpty
+            ? QStringLiteral("unchanged") : QStringLiteral("https://files.example/plugin"));
         QCOMPARE(output.value(QStringLiteral("url")).toString(), QStringLiteral("https://files.example/plugin"));
     }
 }

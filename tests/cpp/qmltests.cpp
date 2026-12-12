@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QStandardPaths>
 #include <QFile>
 #include <QInputMethodEvent>
 #include <QQmlEngine>
@@ -165,6 +166,12 @@ int main(int argc, char** argv)
 {
     QTemporaryDir cache;
     qputenv("XDG_CACHE_HOME", cache.path().toUtf8());
+    const auto config = cache.filePath(QStringLiteral("config"));
+    QDir().mkpath(config);
+    QFile::copy(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kdeglobals"),
+        config + QStringLiteral("/kdeglobals"));
+    qputenv("XDG_CONFIG_HOME", config.toUtf8());
+    qputenv("XDG_STATE_HOME", cache.filePath(QStringLiteral("state")).toUtf8());
     QApplication app(argc, argv);
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));

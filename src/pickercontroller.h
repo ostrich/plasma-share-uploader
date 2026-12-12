@@ -1,5 +1,6 @@
 #pragma once
 #include "targetdefinition.h"
+#include "apppreferences.h"
 #include "targetdiagnostic.h"
 #include "targeticonprovider.h"
 #include <QAbstractListModel>
@@ -9,12 +10,14 @@ class PickerController : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Owned by a share job")
+    Q_PROPERTY(int initialIndex READ initialIndex CONSTANT)
     Q_PROPERTY(QString diagnosticText READ diagnosticText CONSTANT)
     Q_PROPERTY(int diagnosticCount READ diagnosticCount CONSTANT)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
 public:
     PickerController(
-        const QList<TargetDefinition>& targets, const QList<TargetDiagnostic>& diagnostics, QObject* parent = nullptr);
+        const QList<TargetDefinition>& targets, const QList<TargetDiagnostic>& diagnostics, QObject* parent = nullptr,
+        const AppPreferences& preferences = AppPreferences::load());
     enum Role { NameRole = Qt::UserRole + 1, DescriptionRole, IconRole };
     int rowCount(const QModelIndex& parent = { }) const override
     {
@@ -22,6 +25,7 @@ public:
     }
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
+    int initialIndex() const { return m_initialIndex; }
     QString diagnosticText() const { return m_diagnostics; }
     int diagnosticCount() const { return m_diagnosticCount; }
     QString message() const { return m_message; }
@@ -43,6 +47,7 @@ private:
     QStringList m_icons;
     TargetIconProvider m_iconProvider;
     QString m_diagnostics, m_message;
+    int m_initialIndex = -1;
     int m_diagnosticCount = 0, m_selected = -1;
     bool m_done = false;
 };

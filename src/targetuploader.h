@@ -43,7 +43,7 @@ public:
     QString id() const;
     QString displayName() const;
 
-    QNetworkReply *upload(const QString &filePath, QNetworkAccessManager *manager);
+    QNetworkReply *upload(const QString &filePath, QNetworkAccessManager *manager, int timeoutSeconds = 30);
     UploadResult parseReply(QNetworkReply *reply) const;
     UploadResult parseResponse(const UploadResponseInfo &response) const;
     void setSecrets(const QMap<QString, QString> &secrets) { m_secrets = secrets; }

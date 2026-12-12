@@ -76,6 +76,7 @@ void ShareJob::start()
     if (m_phase != Phase::Idle) {
         return;
     }
+    m_preferences = AppPreferences::load();
     m_phase = Phase::Staging;
     m_pickerParent = invokingWindow();
     // Purpose callers may remove their temporary input as soon as start() returns.
@@ -115,7 +116,7 @@ void ShareJob::prepareTarget()
         });
 }
 
-void ShareJob::publishResults()
+bool ShareJob::publishResults(bool partial)
 {
     QJsonObject output;
     QJsonArray resultsArray;
@@ -146,28 +147,34 @@ void ShareJob::publishResults()
     }
     setOutput(output);
 
-    if (!m_uploadedUrls.isEmpty()) {
-        const QString clipboardText = m_uploadedUrls.join(QStringLiteral("\n"));
+    if (!m_uploadedUrls.isEmpty() && m_preferences.copyLinks && (!partial || m_preferences.copyPartial)) {
+        const QString clipboardText = m_preferences.clipboardText(m_uploadedUrls);
         if (QClipboard *clipboard = QGuiApplication::clipboard()) {
             clipboard->setText(clipboardText, QClipboard::Clipboard);
+            return true;
         }
     }
+    return false;
 }
 
 void ShareJob::startNextUpload()
 {
     if (m_phase == Phase::Finished) return;
-    Q_ASSERT(m_phase == Phase::ResolvingCredentials || m_phase == Phase::Uploading);
+    Q_ASSERT(m_phase == Phase::ResolvingCredentials || m_phase == Phase::Uploading || m_phase == Phase::Preprocessing);
     if (m_nextIndex >= m_files.size()) {
+        if (m_failures) {
+            finishError(m_failures == 1 ? m_firstFailure : tr("%1 files failed. First error: %2").arg(m_failures).arg(m_firstFailure));
+            return;
+        }
         m_phase = Phase::Finished;
-        publishResults();
+        const bool copied = publishResults();
 
         const int count = m_uploadedUrls.size();
         const QString title = QStringLiteral("%1 Upload").arg(m_uploader.displayName());
-        const QString text = count == 1
-            ? QStringLiteral("Uploaded 1 file. URL copied to clipboard.")
-            : QStringLiteral("Uploaded %1 files. URLs copied to clipboard.").arg(count);
-        KNotification::event(KNotification::Notification, title, text, QStringLiteral("image-x-generic"));
+        QString text = count == 1 ? tr("Uploaded 1 file.") : tr("Uploaded %1 files.").arg(count);
+        if (copied) text += count == 1 ? tr(" URL copied to clipboard.") : tr(" URLs copied to clipboard.");
+        if (m_preferences.notifySuccess)
+            KNotification::event(KNotification::Notification, title, text, QStringLiteral("image-x-generic"));
 
         cleanupTempArtifacts();
         emitResult();
@@ -181,7 +188,7 @@ void ShareJob::startNextUpload()
             if (m_phase != Phase::Preprocessing) return;
             m_prepared = std::move(prepared);
             if (!m_prepared.ok) {
-                finishError(m_prepared.errorMessage);
+                fileFailed(m_prepared.errorMessage);
                 return;
             }
             uploadPreparedFile();
@@ -193,9 +200,9 @@ void ShareJob::uploadPreparedFile()
     if (m_phase != Phase::Preprocessing) return;
     m_phase = Phase::Uploading;
     const QString sourcePath = m_originalFiles.value(m_nextIndex, m_files.at(m_nextIndex));
-    QNetworkReply *reply = m_uploader.upload(m_prepared.uploadPath, &m_network);
+    QNetworkReply *reply = m_uploader.upload(m_prepared.uploadPath, &m_network, m_preferences.timeoutSeconds);
     if (!reply) {
-        finishError(QStringLiteral("%1: %2").arg(sourcePath, m_uploader.lastError()));
+        fileFailed(QStringLiteral("%1: %2").arg(sourcePath, m_uploader.lastError()));
         return;
     }
 
@@ -209,7 +216,7 @@ void ShareJob::uploadPreparedFile()
         reply->deleteLater();
 
         if (!result.ok) {
-            finishError(result.errorMessage);
+            fileFailed(result.errorMessage);
             return;
         }
 
@@ -231,21 +238,34 @@ void ShareJob::uploadPreparedFile()
     });
 }
 
+void ShareJob::fileFailed(const QString &message)
+{
+    if (m_preferences.stopOnFailure) {
+        finishError(message);
+        return;
+    }
+    if (++m_failures == 1) m_firstFailure = message;
+    ++m_nextIndex;
+    m_prepared = {};
+    QTimer::singleShot(0, this, &ShareJob::startNextUpload);
+}
+
 void ShareJob::finishError(const QString &message)
 {
     const auto safeMessage = CredentialStore::redact(message, m_secretValues);
     if (m_phase == Phase::Finished) return;
     m_phase = Phase::Finished;
     setError(1);
-    publishResults();
-    const QString details = m_uploadedUrls.isEmpty() ? safeMessage
-        : QStringLiteral("%1\nUploaded %2 of %3 files before the failure. Completed URLs copied to clipboard.")
-              .arg(safeMessage).arg(m_uploadedUrls.size()).arg(m_files.size());
+    const bool copied = publishResults(true);
+    const bool partial = !m_uploadedUrls.isEmpty();
+    QString details = safeMessage;
+    if (partial) details += tr("\nUploaded %1 of %2 files.").arg(m_uploadedUrls.size()).arg(m_files.size());
+    if (copied) details += tr(" Completed URLs copied to clipboard.");
     setErrorText(details);
-    KNotification::event(KNotification::Error,
-                         QStringLiteral("%1 Upload Failed").arg(m_uploader.displayName()),
-                         details,
-                         QStringLiteral("dialog-error"));
+    if (partial ? m_preferences.notifyPartial : m_preferences.notifyFailure)
+        KNotification::event(KNotification::Error,
+            (partial ? tr("%1 Upload Incomplete") : tr("%1 Upload Failed")).arg(m_uploader.displayName()),
+            details, QStringLiteral("dialog-error"));
     cleanupTempArtifacts();
     emitResult();
 }
@@ -291,7 +311,7 @@ bool ShareJob::doKill()
     delete m_copying.data();
     delete m_preprocessing.data();
     if (m_reply) { m_reply->disconnect(this); m_reply->abort(); m_reply->deleteLater(); }
-    publishResults();
+    publishResults(true);
     cleanupTempArtifacts();
     return true;
 }
@@ -304,12 +324,13 @@ void ShareJob::selectTarget()
     const TargetRegistry::LoadResult loadResult = registry.loadTargets();
     const QList<TargetDefinition> compatibleTargets = ConstraintMatcher::filterTargets(loadResult.targets, m_files);
 
-    m_picker = new TargetPickerDialog(compatibleTargets, loadResult.diagnostics, m_pickerParent, this);
+    m_picker = new TargetPickerDialog(compatibleTargets, loadResult.diagnostics, m_pickerParent, this, m_preferences);
     connect(m_picker, &TargetPickerDialog::reloadRequested, this, [this]() {
         m_picker->disconnect(this);
         m_picker->hide();
         m_picker->deleteLater();
         m_picker.clear();
+        m_preferences = AppPreferences::load();
         selectTarget();
     });
     connect(m_picker, &TargetPickerDialog::loadFailed, this, [this](const QString &error) {
@@ -325,6 +346,7 @@ void ShareJob::selectTarget()
         } else if (selectedTarget.id().isEmpty()) {
             finishError(QStringLiteral("No upload target selected."));
         } else {
+            m_preferences.remember(selectedTarget.id());
             m_targetConfig = selectedTarget.target;
             prepareTarget();
         }

@@ -57,6 +57,9 @@ public:
     Q_INVOKABLE void resolveDraft(const QString& choice);
     Q_INVOKABLE void confirm(bool accepted);
     Q_INVOKABLE bool save();
+    Q_INVOKABLE QVariantMap openPreferences();
+    Q_INVOKABLE QString savePreferences(const QVariantMap& values, bool clearIcons);
+    Q_INVOKABLE QString linkPreview(const QVariantMap& values) const;
     Q_INVOKABLE void importFile(const QUrl& url);
     Q_INVOKABLE void cancelExport();
     Q_INVOKABLE void acceptExport(const QString& text);
@@ -98,6 +101,7 @@ private:
     enum class ExportPhase { Idle, Reviewing, ChoosingDestination };
     ExportPhase m_exportPhase = ExportPhase::Idle;
     QByteArray m_export;
+    QByteArray m_preferencesSnapshot;
     int m_filter = 0;
     // Editing and modal action resolution are independent state machines.
     enum class Change { None, Toggle, Delete, Restore };

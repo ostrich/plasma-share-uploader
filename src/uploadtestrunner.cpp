@@ -1,4 +1,5 @@
 #include "uploadtestrunner.h"
+#include "apppreferences.h"
 #include "asyncfilecopy.h"
 #include "constraintmatcher.h"
 #include "targetfilestore.h"
@@ -96,7 +97,7 @@ void UploadTestRunner::prepare(const ParsedTargetConfig &config, bool previewOnl
             auto uploader = std::make_shared<TargetUploader>(config); uploader->setSecrets(values);
             m_phase = Phase::Uploading;
             auto *network = new QNetworkAccessManager(m_run);
-            auto *reply = uploader->upload(m_prepared.uploadPath, network);
+            auto *reply = uploader->upload(m_prepared.uploadPath, network, AppPreferences::load().timeoutSeconds);
             if (!reply) { emit message(uploader->lastError()); finish(run); return; }
             connect(reply, &QNetworkReply::uploadProgress, m_run, [this, run](qint64 sent, qint64 total) {
                 if (current(run)) emit progress(sent, total);

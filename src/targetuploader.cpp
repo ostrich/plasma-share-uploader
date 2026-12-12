@@ -15,7 +15,6 @@
 #include <QUrlQuery>
 
 namespace {
-constexpr int kUploadTimeoutMs = 30000;
 constexpr qint64 kResponseLimit = 1024 * 1024;
 QNetworkReply *boundedReply(QNetworkReply *reply)
 {
@@ -228,7 +227,7 @@ QString TargetUploader::id() const { return m_targetConfig.core.id; }
 
 QString TargetUploader::displayName() const { return m_targetConfig.core.displayName; }
 
-QNetworkReply* TargetUploader::upload(const QString& filePath, QNetworkAccessManager* manager)
+QNetworkReply* TargetUploader::upload(const QString& filePath, QNetworkAccessManager* manager, int timeoutSeconds)
 {
     m_lastError = QStringLiteral("Could not start upload. Check the configuration and selected file.");
     for (const auto& key : CredentialStore::walletKeys(m_targetConfig.request)) {
@@ -260,7 +259,7 @@ QNetworkReply* TargetUploader::upload(const QString& filePath, QNetworkAccessMan
     }
     requestObj.setHeader(
         QNetworkRequest::UserAgentHeader, QStringLiteral("plasma-share-uploader/" PLASMA_SHARE_UPLOADER_VERSION));
-    requestObj.setTransferTimeout(kUploadTimeoutMs);
+    requestObj.setTransferTimeout(timeoutSeconds * 1000);
     if (m_targetConfig.response.success.valid
         && m_targetConfig.response.success.type == ResponseExtractorType::RedirectUrl) {
         requestObj.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);

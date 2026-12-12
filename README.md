@@ -15,7 +15,7 @@ After installing, restart Dolphin or Gwenview, then:
 
 1. Select the files you want to upload.
 2. Open **Share → Upload To…** and choose a target.
-3. The resulting links are copied to the clipboard when the uploads finish.
+3. By default, Share copies the resulting links to the clipboard.
 
 Select existing local files. If a selection mixes local files with missing files,
 directories or remote URLs, the job stops before uploading anything.
@@ -37,6 +37,8 @@ The app lets you:
 
 - Add, customize, enable, disable, and duplicate targets.
 - Edit requests, response extraction, file filters, and preprocessing commands.
+- Set [global preferences](docs/configuration-app.md#global-preferences) for
+  icons, target selection, clipboard formatting, notifications and uploads.
 - Store credentials in KWallet and reference them from target definitions.
 - Import and export individual target JSON files.
 - Validate a target, test response parsing, preview preprocessing, or upload a

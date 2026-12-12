@@ -20,8 +20,9 @@ public:
                                 QString cacheIconsPath = {});
 
     using Callback = std::function<void(const QString &source)>;
-    void requestIcon(const TargetDefinition &target, QObject *context, Callback callback);
+    void requestIcon(const TargetDefinition &target, QObject *context, Callback callback, bool fetchFavicons = true, bool fetchRemoteIcons = true);
 
+    static bool clearCache();
     QString systemIconsPath() const;
     QString userIconsPath() const;
     QString cacheIconsPath() const;

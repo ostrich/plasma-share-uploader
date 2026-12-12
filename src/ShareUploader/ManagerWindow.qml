@@ -91,7 +91,10 @@ ApplicationWindow {
     onClosing: function (close) {
         if (!allowClose) {
             close.accepted = false;
-            controller.request("close");
+            if (preferences.visible)
+                preferences.dismiss();
+            else
+                root.controller.request("close");
         }
     }
 
@@ -111,11 +114,13 @@ ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Save]
 
+        enabled: !preferences.visible
         onActivated: root.controller.request("save")
     }
     Shortcut {
         sequences: [StandardKey.Close]
 
+        enabled: !preferences.visible
         onActivated: root.controller.request("close")
     }
     SplitView {
@@ -131,6 +136,7 @@ ApplicationWindow {
 
         TargetSidebar {
             objectName: "targetSidebar"
+            onPreferencesRequested: preferences.showPreferences()
             SplitView.maximumWidth: Math.max(210, root.width - 680)
             SplitView.minimumWidth: 210
             SplitView.preferredWidth: 256
@@ -347,6 +353,10 @@ ApplicationWindow {
                 }
             }
         }
+    }
+    PreferencesDialog {
+        id: preferences
+        controller: root.controller
     }
     ManagerDialogs {
         id: dialogs

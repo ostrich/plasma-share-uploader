@@ -5,7 +5,8 @@
 #include <QRegularExpression>
 
 PickerController::PickerController(
-    const QList<TargetDefinition>& targets, const QList<TargetDiagnostic>& diagnostics, QObject* parent)
+    const QList<TargetDefinition>& targets, const QList<TargetDiagnostic>& diagnostics, QObject* parent,
+    const AppPreferences& preferences)
     : QAbstractListModel(parent)
     , m_targets(targets)
     , m_iconProvider(this)
@@ -35,12 +36,15 @@ PickerController::PickerController(
         lines.append(QString { });
     }
     m_diagnostics = lines.join(QLatin1Char('\n')).trimmed();
+    QStringList ids;
+    for (const auto& target : targets) ids.append(target.id());
+    m_initialIndex = preferences.initialIndex(ids);
     m_icons.fill(QStringLiteral("image-x-generic"), targets.size());
     for (int i = 0; i < targets.size(); ++i)
         m_iconProvider.requestIcon(targets.at(i), this, [this, i](const QString& source) {
             m_icons[i] = source;
             emit dataChanged(index(i), index(i), { IconRole });
-        });
+        }, preferences.fetchFavicons, preferences.fetchRemoteIcons);
 }
 QVariant PickerController::data(const QModelIndex& index, int role) const
 {

@@ -54,7 +54,9 @@ Opening the Share picker can contact compatible services before you choose one.
 For a missing or themed icon the picker looks up `/favicon.ico` at the upload
 endpoint's HTTP(S) origin. It reuses cached icons and sends no upload headers,
 credentials, file data or query parameters with automatic favicon requests.
-Use a local image to avoid a service lookup.
+Use a local image to avoid a service lookup. To disable all icon downloads,
+turn off both remote icon options under [Preferences → General](configuration-app.md#general).
+Existing cached images can still be displayed.
 
 Optional means the property may be omitted; it does not mean `null` is accepted.
 Known fields are checked for the documented JSON type without string/number
@@ -137,7 +139,8 @@ The editor can retain inactive body settings when switching types. Their known
 field types must remain valid, but only the selected type's settings are used.
 For example, a retained `value` is not sent by a multipart upload.
 
-The transfer timeout is currently fixed at 30 seconds. With `redirect_url` as the
+The upload inactivity timeout defaults to 30 seconds and can be changed in
+[Preferences → Network](configuration-app.md#network). With `redirect_url` as the
 main extractor, redirects are handled manually so the target location can be
 returned without following it. Other main extractors use Qt networking's default
 redirect policy.
@@ -288,7 +291,8 @@ If a response exceeds the remaining budget, its `response` contains only
 `statusCode` and `metadataOmitted: true`. All extracted links remain available.
 
 If a later file fails, completed uploads remain in the job output and their URLs
-are copied to the clipboard. This result structure is separate from the target's
+are copied to the clipboard by default. Clipboard formatting never changes the
+URLs in job output. This result structure is separate from the target's
 `response` extractor configuration.
 
 ## Schema validation

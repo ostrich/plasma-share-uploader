@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add global preferences for favicon and remote icon downloads, target
+  selection, clipboard formatting, notifications, upload inactivity timeout
+  and continuing a batch after a file fails.
 - Apply target and wallet edits together on Save. Discard also cancels pending
   enablement changes, deletion and preset restoration.
 - Keep Credentials in sync with imported targets and Request or JSON edits.

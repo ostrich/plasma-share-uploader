@@ -44,7 +44,13 @@ ApplicationWindow {
                 id: targets
 
                 activeFocusOnTab: true
-                currentIndex: count ? 0 : -1
+                currentIndex: root.controller.initialIndex
+                Component.onCompleted: {
+                    if (currentIndex >= 0) {
+                        positionViewAtIndex(currentIndex, ListView.Contain);
+                        forceActiveFocus();
+                    }
+                }
                 focus: true
                 keyNavigationEnabled: true
                 model: root.controller

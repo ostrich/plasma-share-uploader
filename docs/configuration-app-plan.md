@@ -1,7 +1,7 @@
 # Configuration application: planning and requirements
 
 Status: Phase 1 implementation authorized by the user on 2026-09-09 and now
-implemented. Later phases remain proposals. Created
+implemented. Global preferences from Phase 2 are also implemented. Created
 2026-09-09 following the configuration-app brainstorm.
 Baseline: version 0.3.0, commit `e711558`.
 
@@ -235,9 +235,9 @@ they should not unexpectedly apply normal clipboard/notification preferences.
 
 ## Application preferences and later workflow features
 
-These settings are proposed additions. Preferences and transient UI state should
-have storage separate from complete target definitions, with clearly defined
-ownership. They must not control enablement through a hidden override list.
+See [Global preferences](configuration-app.md#global-preferences) for the shipped controls.
+The table includes longer-term proposals. Preferences and transient UI state
+have storage separate from complete target definitions. They must not control enablement through a hidden override list.
 
 | Area | Proposed options | Starting behavior |
 | --- | --- | --- |
@@ -363,8 +363,9 @@ Avoid making history or full ShareX compatibility prerequisites for this release
 - [ ] Add declared template inputs and friendly service setup forms.
 - [ ] Add URL composition and an explicit direct/viewer output model.
 - [ ] Import a documented subset of `.sxcu`, using those features where needed.
-- [ ] Add clipboard formatting, favorites/ordering, selection preferences,
-  notification controls, and configurable network behavior.
+- [x] Add icon controls, clipboard formatting, selection preferences,
+  notification controls, inactivity timeout and batch failure behavior.
+- [ ] Add favorites and manual ordering.
 - [ ] Add packaged-versus-custom comparison and selected preprocessing conveniences.
 
 ### Phase 3: workflows supported by demonstrated use

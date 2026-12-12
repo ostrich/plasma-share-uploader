@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QtTest>
@@ -21,6 +22,9 @@ class ShareJobTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void globalPreferences();
+    void preferencesAffectBatch();
+    void preferenceTimeout();
     void noLocalFilesFails();
     void preservesExactNamesAndRejectsPartialSelection();
     void redirectDoesNotPublishRequestCredentials();
@@ -39,6 +43,115 @@ private slots:
     void destroyingPreprocessingRemovesAllCopies();
     void pickerCancellationFinishesAfterStartReturns();
 };
+
+void ShareJobTest::globalPreferences()
+{
+    using namespace Qt::StringLiterals;
+    const auto cleanup = qScopeGuard([] { QFile::remove(AppPreferences::filePath()); });
+    QByteArray snapshot;
+    auto p = AppPreferences::load(&snapshot);
+    QVERIFY(snapshot.isEmpty());
+    QCOMPARE(p.timeoutSeconds, 30);
+    QVERIFY(p.copyLinks && p.copyPartial && p.stopOnFailure);
+    QVERIFY(p.notifySuccess && p.notifyFailure && p.notifyPartial);
+    QCOMPARE(p.initialIndex({}), -1);
+    p.linkFormat = u"html"_s;
+    QCOMPARE(p.clipboardText({ u"https://example.org/?x=1&y=2"_s }),
+        u"<a href=\"https://example.org/?x=1&amp;y=2\">Link</a>"_s);
+    p.linkFormat = u"bbcode"_s;
+    QCOMPARE(p.clipboardText({ u"https://example.org/a[b]"_s }), u"[url]https://example.org/a%5Bb%5D[/url]"_s);
+    p.rememberLast = true;
+    p.preferredTarget = u"second"_s;
+    p.timeoutSeconds = 45;
+    p.notifySuccess = p.notifyFailure = p.notifyPartial = false;
+    QCOMPARE(p.save(snapshot), QString());
+    QVERIFY(!AppPreferences().save(snapshot).isEmpty());
+    const auto loaded = AppPreferences::load(&snapshot);
+    QCOMPARE(loaded.toJson(), p.toJson());
+    const QStringList ids { u"first"_s, u"second"_s, u"last"_s };
+    QCOMPARE(loaded.initialIndex(ids), 1);
+    loaded.remember(u"last"_s);
+    QCOMPARE(AppPreferences::load().initialIndex(ids), 2);
+    QCOMPARE(loaded.initialIndex(ids.mid(0, 2)), 1);
+    QCOMPARE(loaded.initialIndex({ u"first"_s }), 0);
+    p.rememberLast = false;
+    QCOMPARE(p.save(snapshot), QString());
+    QCOMPARE(loaded.initialIndex(ids), 1);
+    QCOMPARE(AppPreferences::fromJson({ { u"timeoutSeconds"_s, -1 } }).timeoutSeconds, 30);
+    QFile file(AppPreferences::filePath());
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("{broken");
+    file.close();
+    QString error;
+    const auto invalid = AppPreferences::load(&snapshot, &error);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!invalid.fetchFavicons && !invalid.fetchRemoteIcons);
+    QVERIFY(!p.save(snapshot).isEmpty());
+}
+
+void ShareJobTest::preferencesAffectBatch()
+{
+    using namespace Qt::StringLiterals;
+    const auto cleanup = qScopeGuard([] { QFile::remove(AppPreferences::filePath()); });
+    QTemporaryDir dir;
+    QJsonArray inputs;
+    for (int i = 0; i < 3; ++i)
+        inputs.append(QUrl::fromLocalFile(writeTempFile(dir, QString::number(i), QByteArray::number(i))).toString());
+    for (int mode = 0; mode < 4; ++mode) {
+        HttpCaptureServer server;
+        QVERIFY(server.start());
+        server.enqueueResponse({ 200, "OK", "text/plain", {}, "https://files.example/a" });
+        server.enqueueResponse({ 500, "Error", "text/plain", {}, "error" });
+        server.enqueueResponse({ 200, "OK", "text/plain", {}, "https://files.example/c" });
+        ShareJob job(QJsonDocument(rawTarget(server.url())).toJson());
+        job.setAutoDelete(false);
+        job.setData({ { u"urls"_s, inputs } });
+        QByteArray snapshot;
+        auto p = AppPreferences::load(&snapshot);
+        p.copyLinks = mode != 1;
+        p.copyPartial = mode != 2;
+        p.stopOnFailure = mode == 3;
+        p.notifyPartial = false;
+        p.separator = u", "_s;
+        p.linkFormat = u"markdown"_s;
+        QCOMPARE(p.save(snapshot), QString());
+        QGuiApplication::clipboard()->setText(u"unchanged"_s);
+        QSignalSpy finished(&job, &KJob::result);
+        job.start();
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(job.error());
+        QCOMPARE(server.requests().size(), mode == 3 ? 2 : 3);
+        const auto result = job.output().value(u"urls"_s).toArray();
+        QCOMPARE(result.first().toString(), u"https://files.example/a"_s);
+        QCOMPARE(result.size(), mode == 3 ? 1 : 2);
+        if (mode != 3) QCOMPARE(result.last().toString(), u"https://files.example/c"_s);
+        QCOMPARE(job.errorText().contains(u"copied to clipboard"_s), mode == 0 || mode == 3);
+        QCOMPARE(QGuiApplication::clipboard()->text(),
+            mode == 0 ? u"[Link](<https://files.example/a>), [Link](<https://files.example/c>)"_s
+            : mode == 3 ? u"[Link](<https://files.example/a>)"_s : u"unchanged"_s);
+    }
+}
+
+void ShareJobTest::preferenceTimeout()
+{
+    const auto cleanup = qScopeGuard([] { QFile::remove(AppPreferences::filePath()); });
+    QTcpServer stalled;
+    QVERIFY(stalled.listen(QHostAddress::LocalHost, 0));
+    AppPreferences p;
+    p.timeoutSeconds = 1;
+    p.notifyFailure = false;
+    QCOMPARE(p.save({}), QString());
+    QTemporaryDir dir;
+    const auto path = writeTempFile(dir, QStringLiteral("test.txt"), "body");
+    ShareJob job(QJsonDocument(rawTarget(QUrl(QStringLiteral("http://127.0.0.1:%1/upload").arg(stalled.serverPort())))).toJson());
+    job.setAutoDelete(false);
+    job.setData({ { QStringLiteral("url"), QUrl::fromLocalFile(path).toString() } });
+    QSignalSpy finished(&job, &KJob::result);
+    job.start();
+    QTRY_VERIFY(stalled.hasPendingConnections());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+    QVERIFY(job.error());
+}
 
 void ShareJobTest::preservesExactNamesAndRejectsPartialSelection()
 {
@@ -581,6 +694,7 @@ int main(int argc, char** argv)
     QTemporaryDir isolated;
     qputenv("XDG_CONFIG_HOME", isolated.filePath(QStringLiteral("config")).toUtf8());
     qputenv("XDG_CACHE_HOME", isolated.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("XDG_STATE_HOME", isolated.filePath(QStringLiteral("state")).toUtf8());
     const QString tempRoot = isolated.filePath(QStringLiteral("tmp"));
     QDir().mkpath(tempRoot);
     qputenv("TMPDIR", tempRoot.toUtf8());

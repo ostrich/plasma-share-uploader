@@ -4,6 +4,59 @@ Launch **Plasma Share Uploader Settings** from the application menu, run
 `plasma-share-uploader-config`, or choose **Configure...** in the Share picker.
 The manager edits the same JSON definitions that the Share plugin reads.
 
+## Global preferences
+
+Choose **Preferences…** at the bottom of the sidebar. **Save** or Ctrl+S in
+this dialog applies only these preferences. Your open target draft stays as
+you left it. **Discard** cancels all preference edits, including a pending
+cache clear. **Restore Defaults** resets the dialog for review before saving.
+Use **Reload** in an open Share picker to pick up changes, or start a new share.
+
+### General
+
+- Automatic favicon fetching and explicitly configured remote icons are
+  enabled by default. Opening Share can contact a compatible service before
+  you select it. Turn off both switches to prevent icon requests. Local images,
+  theme icons and cached downloads remain available. **Clear icon cache on Save**
+  removes downloaded icons. Enabled downloads may populate the cache again.
+- Choose a preferred enabled target or leave **None** selected. **Remember
+  the last selected target** is off by default. When enabled, the picker first
+  looks for the last selection, then the preferred target, then the first
+  compatible target. It always waits for your selection before uploading.
+
+### Clipboard
+
+Share copies plain URLs, one per line, by default. Choose Markdown, BBCode or
+HTML and preview the result with sample links. Separate multiple links with a
+new line, blank line, comma and space, or space. Turn off automatic copying to
+leave the clipboard alone. You can also suppress copying when only some uploads
+complete. The calling application always receives the original URLs.
+
+### Notifications
+
+Success, failure and partial success each have a separate switch. All three
+are on by default. Only the matching notification is sent for a batch. The
+calling application still receives the result and may display its own messages.
+
+### Network
+
+The upload inactivity timeout defaults to 30 seconds and accepts 1–3600 seconds.
+It applies to uploads from Share and the Test tab. It does not set a total
+time limit or affect preprocessing commands. By default, a file failure stops
+the batch. Turn that option off to try the remaining files once each. Completed
+links stay available and the job still reports the error. Input staging and
+credential errors stop the whole job before any files are sent.
+
+### Storage
+
+Preferences are saved in `~/.config/plasma-share-uploader/settings.json`
+under the XDG config directory, separate from target definitions and exports.
+Missing settings use the defaults. If the file changes while Preferences is
+open, reopen the dialog before saving. The last selection uses only the target
+ID in `$XDG_STATE_HOME/plasma-share-uploader/last-target` (normally under
+`~/.local/state`). Turning off remembering clears it on Save. No upload history
+or uploaded links are stored by these preferences.
+
 ## Add and manage targets
 
 The left side lists configured targets. Search by name, ID, hostname, or filename,
@@ -186,7 +239,7 @@ The app never retrieves wallet values to embed them in an export.
 This release supports our single-target JSON format, version 1. Older imports
 remain editable as disabled drafts but require the [manual format changes](target-format.md#updating-older-targets)
 before enabling; there is no automatic conversion. ShareX `.sxcu` conversion,
-bulk transfer, declared service-setup forms, and broader preferences remain in
+bulk transfer, declared service-setup forms, and upload history remain in
 the [plan](configuration-app-plan.md).
 
 ## Test an unsaved draft
@@ -260,6 +313,6 @@ ctest --test-dir build --output-on-failure
 ```
 
 Creating that empty test directory deliberately suppresses default activation.
-The directory options do not redirect KWallet: credential operations still use
-the current desktop's wallet. Automated credential tests inject an in-memory
+The directory options only redirect target definitions. Global preferences, the
+icon cache and KWallet still use the current desktop environment. Automated credential tests inject an in-memory
 store and send uploads only to a loopback HTTP server.

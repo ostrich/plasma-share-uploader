@@ -101,6 +101,77 @@ private slots:
         delete job;
         QVERIFY(window.isNull());
     }
+    void preferredTargetRequiresConfirmation()
+    {
+        using namespace Qt::StringLiterals;
+        TargetDefinition target;
+        QVERIFY(TargetConfigParser::parse(rawTarget(QUrl(u"https://example.invalid/upload"_s)), &target.target));
+        QList<TargetDefinition> targets;
+        for (int i = 0; i < 12; ++i) {
+            target.target.core.id = QString::number(i);
+            targets.append(target);
+        }
+        AppPreferences settings;
+        settings.preferredTarget = u"10"_s;
+        settings.fetchFavicons = false;
+        TargetPickerDialog picker(targets, {}, nullptr, nullptr, settings);
+        QSignalSpy finished(&picker, &TargetPickerDialog::finished);
+        picker.open();
+        QVERIFY(picker.window());
+        QVERIFY(QTest::qWaitForWindowExposed(picker.window()));
+        QVERIFY(QTest::qWaitForWindowActive(picker.window()));
+        QTRY_VERIFY(findQuickItem(picker.window(), u"pickerTarget10"_s));
+        auto* current = findQuickItem(picker.window(), u"pickerTarget10"_s);
+        QVERIFY(current->property("highlighted").toBool());
+        QVERIFY(current->mapToScene(QPointF()).y() >= 0);
+        QVERIFY(current->mapToScene(QPointF(0, current->height())).y() <= picker.window()->height());
+        QCOMPARE(finished.size(), 0);
+        QTest::keyClick(picker.window(), Qt::Key_Return);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(picker.selectedTarget().id(), settings.preferredTarget);
+    }
+    void iconPreferences()
+    {
+        using namespace Qt::StringLiterals;
+        HttpCaptureServer server;
+        QVERIFY(server.start());
+        server.enqueueResponse({ 200, "OK", "image/png", {}, tinyPng() });
+        server.enqueueResponse({ 200, "OK", "image/png", {}, tinyPng() });
+        TargetDefinition automatic;
+        QVERIFY(TargetConfigParser::parse(rawTarget(server.url()), &automatic.target));
+        auto explicitIcon = automatic;
+        explicitIcon.target.core.id = u"explicit"_s;
+        explicitIcon.target.core.icon = server.url(u"/custom.png"_s).toString();
+        AppPreferences p;
+        p.fetchFavicons = false;
+        p.preferredTarget = explicitIcon.id();
+        PickerController first({ automatic, explicitIcon }, {}, this, p);
+        QCOMPARE(first.initialIndex(), 1);
+        auto local = [](PickerController &picker, int index) {
+            return QUrl(picker.data(picker.index(index), PickerController::IconRole).toString()).isLocalFile();
+        };
+        QTRY_VERIFY(local(first, 1));
+        QCOMPARE(server.requests().size(), 1);
+        QCOMPARE(server.requests().first().path, QByteArray("/custom.png"));
+        QVERIFY(!local(first, 0));
+        QVERIFY(TargetIconProvider::clearCache());
+        p.fetchFavicons = true;
+        p.fetchRemoteIcons = false;
+        PickerController second({ automatic, explicitIcon }, {}, this, p);
+        QTRY_VERIFY(local(second, 0));
+        QVERIFY(!local(second, 1));
+        QCOMPARE(server.requests().size(), 2);
+        QCOMPARE(server.requests().last().path, QByteArray("/favicon.ico"));
+        p.fetchFavicons = false;
+        PickerController cached({ automatic, explicitIcon }, {}, this, p);
+        QVERIFY(local(cached, 0));
+        QVERIFY(TargetIconProvider::clearCache());
+        PickerController offline({ automatic, explicitIcon }, {}, this, p);
+        QVERIFY(!local(offline, 0));
+        QVERIFY(!local(offline, 1));
+        QTest::qWait(60);
+        QCOMPARE(server.requests().size(), 2);
+    }
     void automaticFaviconUsesOnlyOrigin()
     {
         HttpCaptureServer server;
@@ -206,6 +277,7 @@ int main(int argc, char** argv)
     QTemporaryDir isolated;
     qputenv("XDG_CONFIG_HOME", isolated.filePath(QStringLiteral("config")).toUtf8());
     qputenv("XDG_CACHE_HOME", isolated.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("XDG_STATE_HOME", isolated.filePath(QStringLiteral("state")).toUtf8());
     QDir().mkpath(isolated.filePath(QStringLiteral("config/plasma-share-uploader/targets")));
     QApplication app(argc, argv);
     if (app.arguments().contains(QStringLiteral("--broken-ui"))) {

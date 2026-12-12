@@ -1,6 +1,7 @@
 #pragma once
 
 #include "preuploadprocessor.h"
+#include "apppreferences.h"
 #include "targetconfigparser.h"
 #include "targetdefinition.h"
 #include "targetuploader.h"
@@ -28,13 +29,17 @@ private:
     void prepareTarget();
     void selectTarget();
     void uploadPreparedFile();
-    void publishResults();
+    bool publishResults(bool partial = false);
+    void fileFailed(const QString &message);
     void cleanupTempArtifacts();
     void finishCancelled();
     void finishError(const QString &message);
     bool doKill() override;
     void stageInputFiles();
 
+    AppPreferences m_preferences;
+    QString m_firstFailure;
+    int m_failures = 0;
     ParsedTargetConfig m_targetConfig;
     TargetUploader m_uploader;
     QStringList m_files;

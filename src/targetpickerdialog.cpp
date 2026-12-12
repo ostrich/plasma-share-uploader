@@ -6,9 +6,10 @@
 Q_IMPORT_QML_PLUGIN(ShareUploaderPlugin)
 
 TargetPickerDialog::TargetPickerDialog(const QList<TargetDefinition>& targets,
-    const QList<TargetDiagnostic>& diagnostics, QWindow* transientParent, QObject* parent)
+    const QList<TargetDiagnostic>& diagnostics, QWindow* transientParent, QObject* parent,
+    const AppPreferences& preferences)
     : QObject(parent)
-    , m_controller(targets, diagnostics, this)
+    , m_controller(targets, diagnostics, this, preferences)
     , m_transientParent(transientParent)
 {
     connect(&m_controller, &PickerController::finished, this, &TargetPickerDialog::finished);

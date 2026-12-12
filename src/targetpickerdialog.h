@@ -12,7 +12,7 @@ class TargetPickerDialog final : public QObject {
 public:
     explicit TargetPickerDialog(const QList<TargetDefinition>& targets,
         const QList<TargetDiagnostic>& diagnostics = { }, QWindow* transientParent = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr, const AppPreferences& preferences = AppPreferences::load());
     ~TargetPickerDialog() override;
     TargetDefinition selectedTarget() const { return m_controller.selectedTarget(); }
     void open();

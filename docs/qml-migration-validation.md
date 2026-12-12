@@ -213,3 +213,27 @@ Enable and verify that the title still shows an asterisk. Save and wait for
 the active path. See `test_enableUnsavedImport`. For a wallet name change
 without a new secret, `test_credentialRotation` checks that Save becomes
 available after a single input-method edit and waits for the name lookup.
+
+### Global preferences and picker selection
+
+Verified 2026-12-12 with the preferences changes on Qt 6.12.1. The settings
+fixture uses temporary XDG config, state and cache directories. Offscreen KDE
+runs used 125% scale, light and dark themes and a 14 pt light variant. Native
+Plasma Wayland checks used the desktop scale. Use `test_preferences` in
+`tests/qml/tst_ManagerWindow.qml` for the compact 960 × 720 route.
+
+- **Settings → Preferences**. In `managerWindow`, activate `openPreferences`
+  at the bottom of the sidebar. Wait for `preferencesDialog.opened`. Choose
+  General, Clipboard, Notifications or Network in `preferenceTabs`. Confirm
+  focus on `preferredTarget` before using arrow keys.
+- **Preferences → Settings**. With pending changes, Escape opens
+  `discardPreferences`. Cancel returns to the edited dialog. Use
+  `preferencesDiscard` to leave without applying changes, or `preferencesSave`
+  or Ctrl+S to save. Wait for the dialog to close. Reopen it to check saved
+  values. `preferencesDefaults` restores the form for review before saving.
+  Recreate the isolated test workspace to recover the starting state.
+- **Share → highlighted target**. With a preferred compatible target, wait for
+  the `targetPicker` window to be active and its highlighted delegate to be
+  visible. Enter confirms the selection. Exercise this in
+  `PickerTest::preferredTargetRequiresConfirmation`, which uses a standalone
+  picker without an upload job. On a real Share job confirmation sends files.

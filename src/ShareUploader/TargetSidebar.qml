@@ -8,6 +8,7 @@ ColumnLayout {
     id: root
 
     required property TargetManagerController controller
+    signal preferencesRequested()
 
     TextField {
         Layout.fillWidth: true
@@ -179,5 +180,12 @@ ColumnLayout {
         text: qsTr("Open target folder")
 
         onClicked: root.controller.request("folder")
+    }
+    Button {
+        Layout.fillWidth: true
+        objectName: "openPreferences"
+        text: qsTr("Preferences…")
+        enabled: !root.controller.test.busy
+        onClicked: root.preferencesRequested()
     }
 }

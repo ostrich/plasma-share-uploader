@@ -59,6 +59,99 @@ Item {
             mouseClick(tabs.itemAt(index));
             waitForRendering(win.contentItem);
         }
+        function test_preferences() {
+            const m = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            waitForRendering(win.contentItem);
+            const saved = Fixture.saved("a-valid.json");
+            edit("displayName", "Not saved yet");
+            verify(m.dirty);
+            function openPrefs() {
+                mouseClick(item("openPreferences"));
+                const prefs = item("preferencesDialog");
+                tryCompare(prefs, "opened", true);
+                return prefs;
+            }
+            const dialog = openPrefs();
+            const tabs = item("preferenceTabs");
+            function section(index, name) {
+                mouseClick(tabs.itemAt(index));
+                tryCompare(tabs, "currentIndex", index);
+                waitForRendering(win.contentItem, 200);
+                verify(Fixture.screenshot(win, "preferences-" + name));
+            }
+            verify(!dialog.dirty);
+            mouseClick(item("fetchFavicons"));
+            keyClick(Qt.Key_Escape);
+            const prompt = item("discardPreferences");
+            tryCompare(prompt, "opened", true);
+            mouseClick(prompt.standardButton(Dialog.Cancel));
+            tryCompare(prompt, "visible", false);
+            verify(dialog.opened && dialog.dirty);
+            mouseClick(item("preferencesDiscard"));
+            tryCompare(dialog, "visible", false);
+            openPrefs();
+            verify(item("fetchFavicons").checked);
+            section(0, "general");
+            const save = item("preferencesSave");
+            const defaults = item("preferencesDefaults");
+            const discard = item("preferencesDiscard");
+            verify(defaults.mapToItem(discard, defaults.width, 0).x <= 0);
+            verify(discard.mapToItem(save, discard.width, 0).x <= 0);
+            mouseClick(item("fetchFavicons"));
+            mouseClick(item("fetchRemoteIcons"));
+            mouseClick(item("clearIcons"));
+            item("preferredTarget").forceActiveFocus();
+            tryCompare(item("preferredTarget"), "activeFocus", true);
+            keyClick(Qt.Key_Down);
+            compare(item("preferredTarget").currentIndex, 1);
+            item("rememberLast").click();
+            section(1, "clipboard");
+            item("linkFormat").forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            verify(item("linkPreview").text.includes("[Link]"));
+            item("linkSeparator").forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            verify(item("linkPreview").text.includes("\n\n"));
+            mouseClick(item("copyLinks"));
+            verify(!item("copyPartial").enabled);
+            section(2, "notifications");
+            mouseClick(item("notifyFailure"));
+            section(3, "network");
+            mouseClick(item("stopOnFailure"));
+            edit("timeoutSeconds", "0");
+            mouseClick(item("preferencesSave"));
+            verify(dialog.visible && dialog.failure.length > 0);
+            edit("timeoutSeconds", "60");
+            keyClick(Qt.Key_S, Qt.ControlModifier);
+            compare(dialog.failure, "");
+            tryCompare(dialog, "visible", false);
+            verify(m.dirty);
+            compare(Fixture.saved("a-valid.json"), saved);
+            openPrefs();
+            verify(!dialog.dirty);
+            verify(!item("fetchFavicons").checked);
+            verify(!item("fetchRemoteIcons").checked);
+            verify(item("rememberLast").checked);
+            compare(item("preferredTarget").currentIndex, 1);
+            verify(!item("copyLinks").checked);
+            compare(item("linkFormat").currentIndex, 1);
+            compare(item("linkSeparator").currentIndex, 1);
+            verify(!item("notifyFailure").checked);
+            verify(!item("stopOnFailure").checked);
+            compare(item("timeoutSeconds").text, "60");
+            mouseClick(item("preferencesDefaults"));
+            verify(dialog.dirty);
+            mouseClick(item("preferencesSave"));
+            tryCompare(dialog, "visible", false);
+            openPrefs();
+            verify(!dialog.dirty);
+            verify(item("fetchFavicons").checked);
+            compare(item("timeoutSeconds").text, "30");
+            mouseClick(item("preferencesDiscard"));
+        }
         function test_duplicateHeaderFocus() {
             const manager = Fixture.manager;
             manager.draft.setValue(["request", "headers"], {

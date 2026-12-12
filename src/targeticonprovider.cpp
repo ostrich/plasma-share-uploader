@@ -8,6 +8,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -110,7 +111,7 @@ TargetIconProvider::TargetIconProvider(QObject *parent,
 {
 }
 
-void TargetIconProvider::requestIcon(const TargetDefinition &target, QObject *context, Callback callback)
+void TargetIconProvider::requestIcon(const TargetDefinition &target, QObject *context, Callback callback, bool fetchFavicons, bool fetchRemoteIcons)
 {
     if (!context) return;
     const QString iconName = target.icon();
@@ -125,7 +126,8 @@ void TargetIconProvider::requestIcon(const TargetDefinition &target, QObject *co
     const QString key = cacheKeyForUrl(url);
     const QString cached = cacheFilePath(key, cacheSuffixForUrl(url));
     if (!loadLabelPixmap(cached).isNull()) { callback(QUrl::fromLocalFile(cached).toString()); return; }
-    fetchRemoteIcon(url, key, context, std::move(callback));
+    if (remote ? fetchRemoteIcons : fetchFavicons)
+        fetchRemoteIcon(url, key, context, std::move(callback));
 }
 
 QString TargetIconProvider::systemIconsPath() const
@@ -147,6 +149,18 @@ QString TargetIconProvider::systemIconsPath() const
 QString TargetIconProvider::userIconsPath() const
 {
     return m_userIconsPath.isEmpty() ? defaultUserIconsPath() : m_userIconsPath;
+}
+
+bool TargetIconProvider::clearCache()
+{
+    QDir dir(defaultCacheIconsPath());
+    if (!dir.exists()) return true;
+    if (!dir.isReadable() || QFileInfo(dir.absolutePath()).isSymLink()) return false;
+    const QRegularExpression cached(QStringLiteral("^[a-f0-9]{64}\\..+$"));
+    bool ok = true;
+    for (const auto& file : dir.entryList(QDir::Files | QDir::NoSymLinks))
+        if (cached.match(file).hasMatch() && !dir.remove(file)) ok = false;
+    return ok;
 }
 
 QString TargetIconProvider::cacheIconsPath() const
