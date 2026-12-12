@@ -84,7 +84,7 @@ Item {
             Syntax.SyntaxHighlighter {
                 textEdit: input
                 definition: "JSON"
-                theme: Syntax.Repository.theme(input.palette.base.hslLightness < 0.5 ? "Atom One Dark" : "GitHub Light")
+                theme: Syntax.Repository.theme(input.palette.base.hslLightness < 0.5 ? "Tokyo Night" : "Tokyo Night Light")
             }
             Rectangle {
                 objectName: input.objectName + ".currentLine"
