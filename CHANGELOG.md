@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- Keep settings controls reachable in compact windows and at larger font sizes.
+  Scroll through linked presets and inspect commands before customizing them.
+- Search by target ID, identify enabled presets, and follow the selected target
+  when enabling or disabling it.
+- Protect incomplete edits, detect external file changes, and confirm shared
+  KWallet updates before replacing a secret.
+- Show the upload destination, clear the sample when switching targets, and
+  invalidate prepared previews when inputs change. Show extraction failures
+  even when the server returns HTTP 200.
+- Reject mixed selections containing unsupported files before uploading.
+  Target definitions must resolve to regular files of at most 4 MiB.
+- Move the Arch package recipe to `packaging/arch/PKGBUILD`.
+
+The target format remains at schemaVersion 1. No migration is required.
+
 ## 1.0.1
 
 - Make upload, preprocessing, credential, and editor workflows explicit; prevent
