@@ -29,7 +29,7 @@ Item {
             errorDialog.open();
         }
         function onExportReviewRequested(text, replaced) {
-            exportText.text = text;
+            exportJson.editor.text = text;
             review.replacements = replaced;
             showReplacements.checked = false;
             review.open();
@@ -231,7 +231,7 @@ Item {
         title: qsTr("Review portable JSON")
         width: Math.min(800, Overlay.overlay.width - 40)
 
-        onAccepted: root.controller.acceptExport(exportText.text)
+        onAccepted: root.controller.acceptExport(exportJson.editor.text)
         onRejected: root.controller.cancelExport()
 
         ColumnLayout {
@@ -262,19 +262,13 @@ Item {
                     wrapMode: TextEdit.Wrap
                 }
             }
-            ScrollView {
+            JsonEditor {
+                id: exportJson
                 objectName: "exportEditor"
+                editor.objectName: "exportText"
                 Layout.minimumHeight: 160
                 Layout.fillHeight: true
                 Layout.fillWidth: true
-                clip: true
-
-                TextArea {
-                    id: exportText
-
-                    font.family: "monospace"
-                    wrapMode: TextEdit.NoWrap
-                }
             }
         }
     }

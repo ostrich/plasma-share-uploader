@@ -177,6 +177,12 @@ The editor exposes all fields in [target format version 1](target-format.md):
 | JSON | Complete definition, including fields not known to the forms |
 | Test | Local validation, response fixtures, preprocessing preview, and explicit uploads |
 
+The JSON tab, JSON request body and portable export review use KDE syntax
+highlighting with light and dark colors. Line numbers stay visible as you
+scroll horizontally. The focused editor highlights the current line. Use
+**Details…** to locate validation errors. Syntax colors alone do not tell you
+whether a target is valid.
+
 Form edits and JSON edits share one document. Unknown fields and JSON value
 types are preserved. Invalid JSON remains repairable in the JSON page; validation
 messages identify field paths. Duplicate table names are reported before they

@@ -275,3 +275,22 @@ settings. Use `HistoryWindow::test_history` and
 - The Settings sidebar and picker expose `openHistory` and `pickerHistory`.
   The tests check the controls and exercise the destination separately.
   They do not launch the installed configuration app from the picker.
+
+### JSON editors verified 2026-12-12
+
+Use the Settings fixture with an editable custom target selected. The
+ManagerWindow tests cover these routes on Qt 6.12.1 and KDE Syntax Highlighting
+6.32, on native Wayland and offscreen at 125% with light, dark and 14 pt light
+settings. The editor test uses a 960 × 720 window.
+
+- Choose **JSON** and focus `targetJson`. Wait for `targetJson.line.2` before
+  capturing the gutter. Use Ctrl+Z to undo a test edit.
+- Choose **Request**, set **Body format** to **JSON** and enter a multiline
+  body in `jsonBody`. Wait for `jsonBody.line.3` for a body of three or more lines.
+- Choose **Export…** and wait for **Review portable JSON** (`exportReview`)
+  to open. Focus `exportText` and wait for `exportText.line.2`. Cancel to
+  return without writing a file. Reset the fixture between runs.
+
+Run `ManagerWindow::test_jsonEditors` and `ManagerWindow::test_jsonGutterScroll`
+for color, undo and scroll assertions. The latter uses a long target and
+checks the gutter after vertical and horizontal movement.

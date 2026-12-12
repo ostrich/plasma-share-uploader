@@ -56,7 +56,8 @@ for details.
 
 Requires a C++20 compiler, CMake 3.24+, Extra CMake Modules, Qt 6.8+ (including
 Qt Declarative and Quick Controls), and KDE Frameworks 6 Purpose, CoreAddons,
-Notifications, Wallet, and Kirigami. Install KDE's QQC2 desktop style for the UI.
+Notifications, Wallet, Kirigami and Syntax Highlighting (including its QML
+module). Install KDE's QQC2 desktop style for the UI.
 
 The bundled targets also use `exiv2` to strip metadata from temporary copies of
 JPEG/TIFF/WebP files. Install it or remove those rules in the **Before Upload** tab.

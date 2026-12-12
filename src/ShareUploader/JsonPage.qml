@@ -15,22 +15,12 @@ ColumnLayout {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
-    ScrollView {
+    JsonEditor {
         Layout.fillHeight: true
         Layout.fillWidth: true
-        clip: true
-
-        TextArea {
-            id: editor
-
-            font.family: "monospace"
-            objectName: "targetJson"
-            readOnly: !root.draft.editable || root.draft.formErrors
-            text: root.draft.rawText
-            wrapMode: TextEdit.NoWrap
-
-            onTextChanged: if (activeFocus && text !== root.draft.rawText)
-                root.draft.rawText = text
-        }
+        editor.objectName: "targetJson"
+        editor.readOnly: !root.draft.editable || root.draft.formErrors
+        editor.text: root.draft.rawText
+        onEdited: value => root.draft.rawText = value
     }
 }

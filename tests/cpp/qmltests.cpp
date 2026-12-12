@@ -13,13 +13,31 @@
 #include <QInputMethodEvent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QQuickStyle>
 #include <QTemporaryDir>
 #include <QtQuickTest/quicktest.h>
 #include <QtQml/QQmlExtensionPlugin>
 
 QQuickItem* UiFixture::findItem(QQuickWindow* window, const QString& name) { return findQuickItem(window, name); }
+QStringList UiFixture::syntaxColors(QQuickItem* editor) const
+{
+    QStringList colors;
+    auto* document = editor->property("textDocument").value<QQuickTextDocument*>();
+    if (!document || !document->textDocument()) return colors;
+    for (auto block = document->textDocument()->begin(); block.isValid(); block = block.next()) {
+        const auto formats = block.layout()->formats();
+        for (const auto& range : formats) {
+            const auto brush = range.format.foreground();
+            if (brush.style() != Qt::NoBrush && !colors.contains(brush.color().name()))
+                colors.append(brush.color().name());
+        }
+    }
+    return colors;
+}
 QUrl UiFixture::transferFile() const { return QUrl::fromLocalFile(m_files->filePath(QStringLiteral("export.json"))); }
 QString UiFixture::exported() const
 {

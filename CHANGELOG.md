@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add syntax highlighting, line numbers and a current-line highlight to the
+  JSON tab, JSON request body and portable export review.
+
 - Fix overlapping target diagnostics, focus the offending field or JSON
   location, and keep malformed hidden fields repairable. Settings and Share
   now agree on endpoint validation and duplicate target IDs.

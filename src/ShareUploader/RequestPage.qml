@@ -94,24 +94,16 @@ FormPage {
         textFormat: Text.PlainText
         visible: root.bodyType === "json"
     }
-    ScrollView {
+    JsonEditor {
         Layout.fillWidth: true
         Layout.preferredHeight: 150
         opacity: root.inView(y, height) ? 1 : 0
         visible: root.bodyType === "json"
 
-        TextArea {
-            id: jsonBody
-
-            font.family: "monospace"
-            readOnly: !root.draft.editable || !root.draft.hasObject
-            objectName: "jsonBody"
-            text: root.draft.jsonBody
-            wrapMode: TextEdit.NoWrap
-
-            onTextChanged: if (activeFocus && text !== root.draft.jsonBody)
-                root.draft.jsonBody = text
-        }
+        editor.readOnly: !root.draft.editable || !root.draft.hasObject
+        editor.objectName: "jsonBody"
+        editor.text: root.draft.jsonBody
+        onEdited: value => root.draft.jsonBody = value
     }
     Label {
         Layout.alignment: Qt.AlignTop

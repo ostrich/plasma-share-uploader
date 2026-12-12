@@ -12,6 +12,7 @@ public:
     using QObject::QObject;
     TargetManagerController* manager() { return m_manager.get(); }
     Q_INVOKABLE QQuickItem* findItem(QQuickWindow* window, const QString& name);
+    Q_INVOKABLE QStringList syntaxColors(QQuickItem* editor) const;
     Q_INVOKABLE void reset();
     Q_INVOKABLE bool seedHistory();
     Q_INVOKABLE int historySize() const;
