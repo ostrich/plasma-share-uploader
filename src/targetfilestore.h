@@ -24,6 +24,7 @@ public:
     QList<Entry> entries(QStringList *problems = nullptr, TargetRegistry::ActiveIds* ids = nullptr) const;
     QString activePath() const;
     QString bundledPath() const;
+    QString linkedPresetPath(const Entry &entry) const;
     QString uniqueId(QString base) const;
     static Entry read(const QString &path, Kind kind);
     static QByteArray revision(const QString &path);

@@ -148,6 +148,14 @@ then locate controls by object name in that window. Each test starts with
 disposable files. Recreate the fixture to reset the selection and files.
 Do not use real targets or wallet secrets for these tests.
 
+- **Custom target → Delete confirmation.** In the disposable fixture, select
+  the saved custom Catbox and choose **Delete…** (`deleteTarget`). Wait for
+  `confirmChanges` to open, choose **No** and wait for it to close. For the
+  linked variant, enable the packaged Catbox and save as described below.
+  Choose **Customize** and **Save** to reach the custom override. Wait for
+  `restoreTarget` and `deleteTarget` to appear. Reset the fixture afterward.
+  Verified 2026-12-12 on Wayland and offscreen at 125% with 14 pt text
+  (`ManagerWindow::test_targetActions`).
 - **Linked preset → command arguments.** Choose Add Target → Enable a preset,
   select an available preset, choose Enable and wait for the layout to render.
   Click Save and wait for the linked target to be

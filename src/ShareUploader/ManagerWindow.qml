@@ -191,7 +191,11 @@ ApplicationWindow {
                     }
                 }
             }
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 6
+
                 Button {
                     visible: root.controller.actions.showToggle
                     enabled: root.controller.actions.toggle
@@ -223,25 +227,20 @@ ApplicationWindow {
                     onClicked: root.controller.request("export")
                 }
                 Button {
-                    visible: root.controller.actions.restore || root.controller.actions.delete
-                    text: qsTr("More…")
-                    onClicked: more.open()
+                    visible: root.controller.actions.showRestore
+                    enabled: root.controller.actions.restore
+                    objectName: "restoreTarget"
+                    text: qsTr("Restore preset…")
 
-                    Menu {
-                        id: more
+                    onClicked: root.controller.request("restore")
+                }
+                Button {
+                    visible: root.controller.actions.showDelete
+                    enabled: root.controller.actions.delete
+                    objectName: "deleteTarget"
+                    text: qsTr("Delete…")
 
-                        MenuItem {
-                            visible: root.controller.actions.restore
-                            height: visible ? implicitHeight : 0
-                            text: qsTr("Restore preset…")
-                            onTriggered: root.controller.request("restore")
-                        }
-                        MenuItem {
-                            enabled: root.controller.actions.delete
-                            text: qsTr("Delete…")
-                            onTriggered: root.controller.request("delete")
-                        }
-                    }
+                    onClicked: root.controller.request("delete")
                 }
             }
             TabBar {

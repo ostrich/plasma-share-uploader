@@ -755,14 +755,16 @@ void TargetManagerTest::managerPresetAndDraftActions()
     QVERIFY(!QFileInfo(active).isSymLink());
     QVERIFY(manager.save());
     QVERIFY(QFileInfo(active).isSymLink());
+    QSignalSpy confirmation(&manager, &TargetManagerController::confirmationRequested);
     manager.request(QStringLiteral("delete"));
-    manager.confirm(false);
-    QVERIFY(QFileInfo(active).exists());
-    manager.request(QStringLiteral("delete"));
-    manager.confirm(true);
-    QVERIFY(QFileInfo(active).exists());
+    QCOMPARE(confirmation.size(), 0);
+    QVERIFY(!manager.dirty());
+    manager.request(QStringLiteral("toggle"));
+    QVERIFY(QFileInfo(active).isSymLink());
     QVERIFY(manager.save());
-    QVERIFY(!QFileInfo(active).exists());
+    QVERIFY(!QFileInfo(active).isSymLink());
+    QCOMPARE(manager.selectedPath(), source);
+    QCOMPARE(readBytes(source), original);
     manager.request(QStringLiteral("new"));
     QVERIFY(manager.dirty());
     QVERIFY(manager.selectedPath().contains(QStringLiteral("/disabled/")));
@@ -1230,6 +1232,17 @@ void TargetManagerTest::relativeLinksKeepDestination()
     QCOMPARE(QFileInfo(disabled).canonicalFilePath(), source);
     QVERIFY(store.setEnabled(store.read(disabled, TargetFileStore::Kind::Disabled), true).isEmpty());
     QCOMPARE(QFileInfo(link).canonicalFilePath(), source);
+    TargetManagerController manager(presets.path(), active);
+    manager.request(QStringLiteral("delete"));
+    manager.confirm(false);
+    QVERIFY(!manager.dirty());
+    manager.request(QStringLiteral("delete"));
+    manager.confirm(true);
+    QVERIFY(manager.dirty());
+    QVERIFY(QFileInfo(link).isSymLink());
+    QVERIFY(manager.save());
+    QVERIFY(!QFileInfo(link).isSymLink());
+    QVERIFY(QFileInfo::exists(source));
 }
 
 void TargetManagerTest::selectionAndSampleLifetime()

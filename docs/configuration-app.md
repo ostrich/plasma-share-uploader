@@ -132,9 +132,11 @@ On Save, the following changes take effect.
   `targets/disabled/`. Other linked targets are retained in that directory too.
 - **Duplicate** creates a new ID and disabled copy. Credential references initially
   keep their existing names, so the duplicate shares those credentials.
-- **More… → Restore preset...** replaces a custom active file with its same-filename
+- **Restore preset…** replaces a custom active file with its same-filename
   packaged preset after confirmation.
-- **More… → Delete...** removes the configured entry. Stored credentials are retained.
+- **Delete…** removes a saved custom target or an external link after confirmation.
+  Stored credentials and linked source files are retained. For an enabled
+  packaged preset, use **Disable** to remove its local link.
 
 After saving an Enable or Disable change, the editor follows the target and widens the filter
 if necessary. Disabling a packaged link selects its source preset. When a

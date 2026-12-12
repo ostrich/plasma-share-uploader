@@ -213,6 +213,48 @@ Item {
             tryCompare(item("editorTabs"), "currentIndex", 1);
             tryCompare(item("request.headers.name.2"), "activeFocus", true);
         }
+        function test_targetActions() {
+            const manager = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            tryCompare(win, "width", 960);
+            tryCompare(win, "height", 720);
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            const remove = item("deleteTarget");
+            const restore = item("restoreTarget");
+            const exportButton = item("exportTarget");
+            const dialog = item("confirmChanges");
+            waitForRendering(win.contentItem);
+            verify(remove.visible && remove.enabled && !restore.visible);
+            compare(remove.height, exportButton.height);
+            compare(remove.y, exportButton.y);
+            verify(remove.x >= exportButton.x + exportButton.width);
+            verify(Fixture.screenshot(win, "actions-custom"));
+            mouseClick(remove);
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.No));
+            tryCompare(dialog, "visible", false);
+            verify(!manager.dirty);
+
+            manager.request("presets");
+            manager.request("toggle");
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
+            waitForRendering(win.contentItem);
+            verify(item("toggleTarget").enabled && !remove.visible && !restore.visible);
+            verify(Fixture.screenshot(win, "actions-linked"));
+            manager.request("customize");
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
+            tryCompare(restore, "visible", true);
+            waitForRendering(win.contentItem);
+            verify(remove.visible && remove.enabled);
+            compare(remove.height, restore.height);
+            verify(remove.x >= restore.x + restore.width || remove.y >= restore.y + restore.height);
+            verify(remove.x + remove.width <= remove.parent.width);
+            verify(bounds(remove)[1] + remove.height <= bounds(item("editorTabs"))[1]);
+            verify(Fixture.screenshot(win, "actions-customized"));
+        }
         function test_presetInspection() {
             const manager = Fixture.manager;
             win.width = 960;

@@ -117,7 +117,12 @@ QVariantMap TargetManagerController::actions() const
         && m_entry.presetStatus == TargetFileStore::Entry::PresetStatus::Available;
     const bool isTemplate = m_entry.kind == Kind::Template;
     const bool canCustomize = hasEntry() && (m_entry.kind == Kind::Preset || (m_entry.linked && !m_customizing));
+    const bool canDelete = m_entry.editable() && !m_entry.revision.isEmpty() && m_store.linkedPresetPath(m_entry).isEmpty();
+    const bool canRestore = canDelete && m_entry.kind == Kind::Active && !m_entry.linked
+        && QFileInfo::exists(m_store.bundledPath() + QLatin1Char('/') + QFileInfo(m_entry.path).fileName());
     return { { QStringLiteral("showToggle"), canToggle },
+        { QStringLiteral("showDelete"), canDelete },
+        { QStringLiteral("showRestore"), canRestore },
         { QStringLiteral("showCustomize"), canCustomize },
         { QStringLiteral("showDuplicate"), hasEntry() && m_entry.editable() },
         { QStringLiteral("save"), selected && !m_diskChanged && dirty() && !m_credentials.busy() },
@@ -128,10 +133,8 @@ QVariantMap TargetManagerController::actions() const
         { QStringLiteral("customize"), selected && canCustomize && !destructive && !toggling },
         { QStringLiteral("customizeText"), m_entry.editable() ? tr("Customize") : tr("Set up copy") },
         { QStringLiteral("duplicate"), selected && !destructive }, { QStringLiteral("export"), selected },
-        { QStringLiteral("delete"), selected && !destructive && m_entry.editable() && !m_entry.revision.isEmpty() },
-        { QStringLiteral("restore"),
-            selected && !destructive && m_entry.kind == Kind::Active && !m_entry.linked
-                && QFileInfo::exists(m_store.bundledPath() + QLatin1Char('/') + QFileInfo(m_entry.path).fileName()) },
+        { QStringLiteral("delete"), selected && !destructive && canDelete },
+        { QStringLiteral("restore"), selected && !destructive && canRestore },
         { QStringLiteral("open"), selected && m_entry.editable() && !m_entry.linked && !m_entry.revision.isEmpty() } };
 }
 void TargetManagerController::setSearch(const QString& text)
@@ -356,9 +359,8 @@ QString TargetManagerController::saveFiles(QString& destination)
         if (m_editState == EditState::Dirty)
             return m_store.save(destination, m_draft.bytes(), {}, disabling,
                 m_entry.revision.isEmpty() ? nullptr : &m_entry);
-        const auto link = QFileInfo(m_entry.path).symLinkTarget();
-        if (disabling && m_entry.linked && QFileInfo(link).absolutePath() == m_store.bundledPath())
-            destination = link;
+        const auto preset = m_store.linkedPresetPath(m_entry);
+        if (!preset.isEmpty()) destination = preset;
         return m_store.setEnabled(m_entry, !disabling);
     }
     if (m_editState != EditState::Dirty)

@@ -221,6 +221,14 @@ QString TargetFileStore::enablePreset(const QString &path) const
     return QFile::link(absolute(path), destination) ? QString{} : QStringLiteral("Could not enable preset.");
 }
 
+QString TargetFileStore::linkedPresetPath(const Entry &entry) const
+{
+    if (entry.kind != Kind::Active || !entry.linked) return {};
+    const auto link = QFileInfo(entry.path).symLinkTarget();
+    if (link.isEmpty() || QFileInfo(link).absolutePath() != bundledPath()) return {};
+    return link;
+}
+
 QString TargetFileStore::setEnabled(const Entry &entry, bool enabled) const
 {
     if (!owned(entry.path) || !entry.editable()) return QStringLiteral("Select a configured target.");
@@ -236,7 +244,7 @@ QString TargetFileStore::setEnabled(const Entry &entry, bool enabled) const
         if (!problems.isEmpty()) return problems.join(QLatin1Char('\n'));
         const auto error = conflict(entry.object, entry.path);
         if (!error.isEmpty()) return error;
-    } else if (entry.linked && absolute(QFileInfo(QFileInfo(entry.path).symLinkTarget()).absolutePath()) == bundledPath()) {
+    } else if (!linkedPresetPath(entry).isEmpty()) {
         return QFile::remove(entry.path) ? QString{} : QStringLiteral("Could not remove preset link.");
     }
     if (exists(destination)) return QStringLiteral("Destination already exists: %1").arg(destination);
