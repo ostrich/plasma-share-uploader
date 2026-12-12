@@ -13,7 +13,7 @@ set(QT_MAJOR_VERSION 6)
 # Purpose must find the plugin even when data is installed under /usr/local.
 option(KDE_INSTALL_USE_QT_SYS_PATHS "Install plugins in Qt's system search path" ON)
 include(KDEInstallDirs6)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Widgets Xml Qml Quick QuickControls2)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Concurrent Gui Network Widgets Xml Qml Quick QuickControls2)
 qt_standard_project_setup(REQUIRES 6.8)
 find_package(KF6Kirigami REQUIRED)
 find_package(KF6CoreAddons REQUIRED)

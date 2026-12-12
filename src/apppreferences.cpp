@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QLockFile>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -68,6 +69,17 @@ AppPreferences AppPreferences::fromJson(const QJsonObject& object)
     const auto seconds = object.value(u"timeoutSeconds").toInt();
     if (seconds >= 1 && seconds <= 3600) p.timeoutSeconds = seconds;
     p.stopOnFailure = object.value(u"stopOnFailure").toBool(p.stopOnFailure);
+    p.historyEnabled = object.value(u"historyEnabled").toBool();
+    const auto age = object.value(u"historyMaxAgeDays").toInt();
+    const auto count = object.value(u"historyMaxEntries").toInt();
+    if (age > 0 && age <= 36500) p.historyMaxAgeDays = age;
+    if (count > 0 && count <= 1000000) p.historyMaxEntries = count;
+    const auto excluded = object.value(u"historyExcludedTargets");
+    if (!excluded.isUndefined() && !excluded.isArray()) p.historyEnabled = false;
+    for (const auto& id : excluded.toArray()) {
+        if (!id.isString()) p.historyEnabled = false;
+        else p.historyExcludedTargets.append(id.toString());
+    }
     return p;
 }
 
@@ -79,7 +91,9 @@ QJsonObject AppPreferences::toJson() const
         { u"linkFormat"_s, linkFormat }, { u"separator"_s, separator },
         { u"notifySuccess"_s, notifySuccess }, { u"notifyFailure"_s, notifyFailure },
         { u"notifyPartial"_s, notifyPartial }, { u"timeoutSeconds"_s, timeoutSeconds },
-        { u"stopOnFailure"_s, stopOnFailure } };
+        { u"stopOnFailure"_s, stopOnFailure }, { u"historyEnabled"_s, historyEnabled },
+        { u"historyMaxAgeDays"_s, historyMaxAgeDays }, { u"historyMaxEntries"_s, historyMaxEntries },
+        { u"historyExcludedTargets"_s, QJsonArray::fromStringList(historyExcludedTargets) } };
 }
 
 QString AppPreferences::save(const QByteArray& snapshot) const

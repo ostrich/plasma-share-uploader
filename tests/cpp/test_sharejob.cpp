@@ -1,3 +1,4 @@
+#include "uploadhistory.h"
 #include "sharejob.h"
 
 #include <KJob>
@@ -24,6 +25,7 @@ class ShareJobTest final : public QObject {
 private slots:
     void globalPreferences();
     void preferencesAffectBatch();
+    void cancelledBatchHistory();
     void preferenceTimeout();
     void noLocalFilesFails();
     void preservesExactNamesAndRejectsPartialSelection();
@@ -108,6 +110,10 @@ void ShareJobTest::preferencesAffectBatch()
         job.setData({ { u"urls"_s, inputs } });
         QByteArray snapshot;
         auto p = AppPreferences::load(&snapshot);
+        QFile::remove(UploadHistory::path());
+        p.historyEnabled = mode != 0;
+        p.historyExcludedTargets.clear();
+        if (mode == 1) p.historyExcludedTargets << rawTarget(server.url()).value(u"id").toString();
         p.copyLinks = mode != 1;
         p.copyPartial = mode != 2;
         p.stopOnFailure = mode == 3;
@@ -124,12 +130,53 @@ void ShareJobTest::preferencesAffectBatch()
         const auto result = job.output().value(u"urls"_s).toArray();
         QCOMPARE(result.first().toString(), u"https://files.example/a"_s);
         QCOMPARE(result.size(), mode == 3 ? 1 : 2);
+        const auto history = UploadHistory::load();
+        QCOMPARE(history.error, QString());
+        QCOMPARE(history.entries.size(), mode < 2 ? 0 : result.size());
+        if (mode >= 2) {
+            QCOMPARE(history.entries.first().filename, u"0"_s);
+            QCOMPARE(history.entries.last().url, result.last().toString());
+        }
         if (mode != 3) QCOMPARE(result.last().toString(), u"https://files.example/c"_s);
         QCOMPARE(job.errorText().contains(u"copied to clipboard"_s), mode == 0 || mode == 3);
         QCOMPARE(QGuiApplication::clipboard()->text(),
             mode == 0 ? u"[Link](<https://files.example/a>), [Link](<https://files.example/c>)"_s
             : mode == 3 ? u"[Link](<https://files.example/a>)"_s : u"unchanged"_s);
     }
+}
+
+void ShareJobTest::cancelledBatchHistory()
+{
+    using namespace Qt::StringLiterals;
+    const auto cleanup = qScopeGuard([] {
+        QFile::remove(AppPreferences::filePath());
+        QFile::remove(UploadHistory::path());
+    });
+    QFile::remove(UploadHistory::path());
+    AppPreferences settings;
+    settings.historyEnabled = true;
+    QCOMPARE(settings.save({}), QString());
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    server.enqueueResponse({ 200, "OK", "text/plain", {}, "https://example.org/one" });
+    server.enqueueResponse({ 200, "OK", "text/plain", {}, "https://example.org/two" });
+    QTemporaryDir dir;
+    QJsonArray inputs;
+    for (const auto& name : { u"one.txt"_s, u"two.txt"_s })
+        inputs.append(QUrl::fromLocalFile(writeTempFile(dir, name, "body")).toString());
+    ShareJob job(QJsonDocument(rawTarget(server.url())).toJson());
+    job.setAutoDelete(false);
+    job.setData({ { u"urls"_s, inputs } });
+    connect(&server, &HttpCaptureServer::requestCaptured, &job, [&] {
+        if (server.requests().size() == 2) QVERIFY(job.kill(KJob::EmitResult));
+    });
+    QSignalSpy finished(&job, &KJob::result);
+    job.start();
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(job.error(), int(KJob::KilledJobError));
+    const auto entries = UploadHistory::load().entries;
+    QCOMPARE(entries.size(), 1);
+    QCOMPARE(entries.first().filename, u"one.txt"_s);
 }
 
 void ShareJobTest::preferenceTimeout()
@@ -312,6 +359,14 @@ void ShareJobTest::uploadsMultipleFilesSequentiallyAndUpdatesClipboard()
 
 void ShareJobTest::uploadsExposeVariantUrlsAndResponseMetadata()
 {
+    const auto cleanup = qScopeGuard([] {
+        QFile::remove(AppPreferences::filePath());
+        QFile::remove(UploadHistory::path());
+    });
+    QFile::remove(UploadHistory::path());
+    AppPreferences settings;
+    settings.historyEnabled = true;
+    QCOMPARE(settings.save({}), QString());
     HttpCaptureServer server;
     QVERIFY(server.start());
     server.enqueueResponse({ 200, "OK", "application/json", { { "X-Delete", "https://files.example/delete/1" } },
@@ -348,6 +403,12 @@ void ShareJobTest::uploadsExposeVariantUrlsAndResponseMetadata()
     QCOMPARE(job.error(), 0);
     const QJsonObject output = job.output();
     QCOMPARE(output.value(QStringLiteral("url")).toString(), QStringLiteral("https://files.example/main"));
+    const auto history = UploadHistory::load();
+    QCOMPARE(history.entries.size(), 1);
+    QCOMPARE(history.entries.first().targetName, QStringLiteral("Raw Target"));
+    QCOMPARE(history.entries.first().deletionUrl, output.value(QStringLiteral("deletionUrl")).toString());
+    QCOMPARE(history.entries.first().thumbnailUrl, output.value(QStringLiteral("thumbnailUrl")).toString());
+    QVERIFY(!history.entries.first().serialize().contains("X-Delete"));
     QCOMPARE(output.value(QStringLiteral("thumbnailUrl")).toString(), QStringLiteral("https://files.example/thumb"));
     QCOMPARE(output.value(QStringLiteral("deletionUrl")).toString(), QStringLiteral("https://files.example/delete/1"));
     const QJsonArray results = output.value(QStringLiteral("results")).toArray();

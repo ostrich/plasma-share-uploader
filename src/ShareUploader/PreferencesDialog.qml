@@ -8,6 +8,7 @@ Popup {
 
     required property TargetManagerController controller
     property var config: ({ ids: [""], labels: [], error: "" })
+    property bool saving: false
     property bool clearIcons: false
     property string failure
     property string original
@@ -19,9 +20,11 @@ Popup {
         copyLinks: copyLinks.checked, copyPartial: partial.checked,
         linkFormat: formats[format.currentIndex], separator: separators[separator.currentIndex],
         notifySuccess: success.checked, notifyFailure: failureNotice.checked, notifyPartial: partialNotice.checked,
+        historyEnabled: historyPage.recording, historyExcludedTargets: historyPage.excluded,
+        historyMaxAgeDays: historyPage.ageDays, historyMaxEntries: historyPage.entryLimit,
         timeoutSeconds: Number(timeout.text), stopOnFailure: stop.checked
     })
-    readonly property bool dirty: clearIcons || original !== JSON.stringify(values)
+    readonly property bool dirty: !historyPage.valid || clearIcons || original !== JSON.stringify(values)
 
     objectName: "preferencesDialog"
     parent: Overlay.overlay
@@ -31,10 +34,11 @@ Popup {
     focus: true
     closePolicy: Popup.NoAutoClose
     width: Math.min(720, parent.width - 40)
-    height: Math.min(525, parent.height - 40)
+    height: Math.min(Math.max(540, font.pointSize * 45), parent.height - 40)
     padding: 18
 
     function loadValues(p: var) {
+        historyPage.loadValues(p);
         favicons.checked = p.fetchFavicons;
         remoteIcons.checked = p.fetchRemoteIcons;
         remember.checked = p.rememberLast;
@@ -60,8 +64,10 @@ Popup {
         open();
     }
 
-    function save() {
-        if (!dirty || config.error)
+    function save() { submit(0); }
+
+    function submit(confirmedCount: int) {
+        if (saving || !dirty || config.error)
             return;
         if (!timeout.acceptableInput) {
             sections.currentIndex = 3;
@@ -69,12 +75,49 @@ Popup {
             failure = qsTr("Enter an inactivity timeout between 1 and 3600 seconds.");
             return;
         }
-        failure = controller.savePreferences(values, clearIcons);
-        if (!failure)
-            close();
+        if (!historyPage.valid) {
+            sections.currentIndex = 4;
+            failure = qsTr("Enter 1–36500 days or 1–1000000 uploads for each enabled limit.");
+            return;
+        }
+        failure = "";
+        saving = true;
+        controller.savePreferences(values, clearIcons, confirmedCount);
+    }
+
+    Connections {
+        target: root.controller
+        function onPreferencesFinished(error: string, previewCount: int) {
+            root.saving = false;
+            root.failure = error;
+            if (previewCount) {
+                prune.count = previewCount;
+                prune.open();
+            } else if (!error) {
+                root.close();
+            }
+        }
+    }
+
+    Dialog {
+        id: prune
+        objectName: "confirmRetention"
+        property int count
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(460, root.width)
+        title: qsTr("Apply retention limits?")
+        modal: true
+        standardButtons: Dialog.Save | Dialog.Cancel
+        onAccepted: root.submit(count)
+        contentItem: Hint {
+            text: qsTr("Saving will permanently remove %1 local history entries. Uploaded files will stay online.").arg(prune.count)
+        }
     }
 
     function dismiss() {
+        if (saving || historyPage.editing || prune.visible || abandon.visible)
+            return;
         if (dirty)
             abandon.open();
         else
@@ -88,15 +131,16 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        enabled: !root.saving
         spacing: 12
         Shortcut {
             sequences: [StandardKey.Save]
-            enabled: root.visible && !abandon.visible
+            enabled: root.visible && !root.saving && !abandon.visible && !prune.visible && !historyPage.editing
             onActivated: root.save()
         }
         Shortcut {
             sequences: [StandardKey.Close, "Escape"]
-            enabled: root.visible && !abandon.visible
+            enabled: root.visible && !root.saving && !abandon.visible && !prune.visible && !historyPage.editing
             onActivated: root.dismiss()
         }
         Label {
@@ -112,6 +156,7 @@ Popup {
             TabButton { text: qsTr("Clipboard") }
             TabButton { text: qsTr("Notifications") }
             TabButton { text: qsTr("Network") }
+            TabButton { text: qsTr("History") }
         }
         StackLayout {
             Layout.fillWidth: true
@@ -262,6 +307,11 @@ Popup {
                     }
                     Hint { text: qsTr("When off, Share continues with the remaining files. Failed files are never retried automatically.") }
                 }
+            }
+            HistoryPreferences {
+                id: historyPage
+                targets: root.config.historyTargets ?? []
+                onOpenRequested: root.controller.openHistory()
             }
         }
         Hint {

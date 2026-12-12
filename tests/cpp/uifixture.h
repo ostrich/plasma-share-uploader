@@ -13,6 +13,8 @@ public:
     TargetManagerController* manager() { return m_manager.get(); }
     Q_INVOKABLE QQuickItem* findItem(QQuickWindow* window, const QString& name);
     Q_INVOKABLE void reset();
+    Q_INVOKABLE bool seedHistory();
+    Q_INVOKABLE int historySize() const;
     Q_INVOKABLE QString path(const QString& name) const;
     Q_INVOKABLE QString saved(const QString& name) const;
     Q_INVOKABLE void externalChange();

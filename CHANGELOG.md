@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in local upload history with search, bulk link copying, deletion
+  link retrieval, per-target exclusions and optional age and count limits.
+  Open History from Settings, Share or `plasma-share-uploader-config --history`.
+
 - Add global preferences for favicon and remote icon downloads, target
   selection, clipboard formatting, notifications, upload inactivity timeout
   and continuing a batch after a file fails.

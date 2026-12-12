@@ -18,6 +18,12 @@ struct AppPreferences {
     bool notifyPartial = true;
     int timeoutSeconds = 30;
     bool stopOnFailure = true;
+    bool historyEnabled = false;
+    int historyMaxAgeDays = 0;
+    int historyMaxEntries = 0;
+    QStringList historyExcludedTargets;
+    bool records(const QString& id) const { return historyEnabled && !historyExcludedTargets.contains(id); }
+    bool limitsHistory() const { return historyMaxAgeDays || historyMaxEntries; }
 
     static QString filePath();
     static AppPreferences load(QByteArray* snapshot = nullptr, QString* error = nullptr);

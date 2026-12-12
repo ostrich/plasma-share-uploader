@@ -1,6 +1,7 @@
 set(IMSHARE_CORE_SOURCES
     asyncfilecopy.cpp
     apppreferences.cpp
+    uploadhistory.cpp
     credentialstore.cpp
     constraintmatcher.cpp
     preuploadprocessor.cpp
@@ -49,6 +50,7 @@ install(FILES org.kde.plasma-share-uploader.config.desktop DESTINATION ${KDE_INS
 
 target_link_libraries(imshare_core PUBLIC
     Qt6::Core
+    Qt6::Concurrent
     Qt6::Gui
     Qt6::Network
     Qt6::Widgets

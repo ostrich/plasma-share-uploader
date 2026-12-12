@@ -237,3 +237,32 @@ Plasma Wayland checks used the desktop scale. Use `test_preferences` in
   visible. Enter confirms the selection. Exercise this in
   `PickerTest::preferredTargetRequiresConfirmation`, which uses a standalone
   picker without an upload job. On a real Share job confirmation sends files.
+
+### Upload history
+
+Verified 2026-12-12 on the 1.1.0 working tree with Qt 6.12.1. The Quick Tests
+use synthetic records and temporary XDG directories. Tested on Plasma Wayland
+at desktop scale and offscreen with KDE at 125% in light, dark and 14 pt light
+settings. Use `HistoryWindow::test_history` and
+`ManagerWindow::test_historyPreferences` in `imshare_qml_tests` to repeat.
+
+- **Settings → recording and retention**. From `managerWindow`, open
+  `openPreferences`, wait for `preferencesDialog.opened`, then choose History
+  in `preferenceTabs`. Use `manageExclusions` and wait for
+  `historyExclusions.opened` before choosing a row in `exclusionList`. OK
+  returns to the draft. Saving a stricter limit that would remove entries
+  opens `confirmRetention`. Cancel there and use Discard to return unchanged.
+- **Command line → Upload History**. Launch `plasma-share-uploader-config
+  --history`. Verified the built executable under Xvfb by matching its PID
+  and visible Upload History title, focusing the window and closing with
+  Ctrl+W. In the Quick Test wait for `historyList.count` to match the fixture
+  and for the first delegate to exist. Use Ctrl+F to focus `historySearch`.
+  Select an upload to show its details. Scroll the right pane at compact
+  sizes to reach `openDeletion`. Cancel `deletionWarning` to return safely.
+- **History → pending removals**. With list focus, Delete stages a removal.
+  Clear History opens `clearConfirmation` and includes filtered entries.
+  Closing with pending changes opens `leaveHistory`. Cancel returns to the
+  list. Discard exits without saving. Recreate the fixture for a clean run.
+- The Settings sidebar and picker expose `openHistory` and `pickerHistory`.
+  The tests check the controls and exercise the destination separately.
+  They do not launch the installed configuration app from the picker.

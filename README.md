@@ -39,6 +39,9 @@ The app lets you:
 - Edit requests, response extraction, file filters, and preprocessing commands.
 - Set [global preferences](docs/configuration-app.md#global-preferences) for
   icons, target selection, clipboard formatting, notifications and uploads.
+- Opt into [local upload history](docs/configuration-app.md#upload-history),
+  exclude private targets and set retention limits. Open **History…** from
+  Settings or Share, or run `plasma-share-uploader-config --history`.
 - Store credentials in KWallet and reference them from target definitions.
 - Import and export individual target JSON files.
 - Validate a target, test response parsing, preview preprocessing, or upload a

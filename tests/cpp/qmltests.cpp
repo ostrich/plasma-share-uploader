@@ -1,3 +1,4 @@
+#include "uploadhistory.h"
 #include "memorycredentials.h"
 #include "uifixture.h"
 #include "quicktestutils.h"
@@ -25,9 +26,34 @@ QString UiFixture::exported() const
     QFile file(transferFile().toLocalFile());
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString { };
 }
+int UiFixture::historySize() const
+{
+    const auto result = UploadHistory::load();
+    return result.error.isEmpty() ? int(result.entries.size()) : -1;
+}
+
+bool UiFixture::seedHistory()
+{
+    using namespace Qt::StringLiterals;
+    if (!QDir().mkpath(QFileInfo(UploadHistory::path()).absolutePath())) return false;
+    QFile file(UploadHistory::path());
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    for (int i = 0; i < 15; ++i) {
+        UploadHistory::Entry entry { QUuid::createUuid(), QDateTime::currentDateTimeUtc().addSecs(-i * 3600),
+            i % 2 ? u"photos"_s : u"files"_s, i % 2 ? u"Photo Service"_s : u"File Service"_s,
+            i ? u"photo-%1.jpg"_s.arg(i) : u"Summer trip – panorama.png"_s,
+            u"https://example.invalid/uploads/%1"_s.arg(i), u"https://example.invalid/thumb/%1"_s.arg(i),
+            u"https://example.invalid/private/%1"_s.arg(i) };
+        if (file.write(entry.serialize()) < 0) return false;
+    }
+    return file.flush();
+}
+
 void UiFixture::reset()
 {
     m_manager.reset();
+    QFile::remove(UploadHistory::path());
+    QFile::remove(AppPreferences::filePath());
     m_files = std::make_unique<QTemporaryDir>();
     const auto active = m_files->filePath(QStringLiteral("active"));
     QDir().mkpath(active);
@@ -165,6 +191,7 @@ private:
 int main(int argc, char** argv)
 {
     QTemporaryDir cache;
+    if (!cache.isValid()) return 1;
     qputenv("XDG_CACHE_HOME", cache.path().toUtf8());
     const auto config = cache.filePath(QStringLiteral("config"));
     QDir().mkpath(config);

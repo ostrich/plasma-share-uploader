@@ -1,4 +1,7 @@
 #include "sharejob.h"
+#include "uploadhistory.h"
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include "asyncfilecopy.h"
 
 #include "constraintmatcher.h"
@@ -212,6 +215,7 @@ void ShareJob::uploadPreparedFile()
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (m_phase != Phase::Uploading) { reply->deleteLater(); return; }
+        m_reply = nullptr;
         UploadResult result = m_uploader.parseReply(reply);
         reply->deleteLater();
 
@@ -233,8 +237,28 @@ void ShareJob::uploadPreparedFile()
         }
         m_uploadResults.append(result);
         m_uploadedUrls.append(result.url);
-        ++m_nextIndex;
-        startNextUpload();
+        const auto original = m_originalFiles.value(m_nextIndex++);
+        if (!m_preferences.records(m_targetConfig.core.id)) {
+            startNextUpload();
+            return;
+        }
+        const UploadHistory::Entry entry { QUuid::createUuid(), QDateTime::currentDateTimeUtc(),
+            m_targetConfig.core.id, m_uploader.displayName(), QFileInfo(original).fileName(),
+            result.url, result.thumbnailUrl, result.deletionUrl };
+        // The worker owns the completed result even if the job is killed.
+        auto* write = new QFutureWatcher<QString>(this);
+        connect(write, &QFutureWatcher<QString>::finished, this, [this, write]() {
+            write->deleteLater();
+            if (m_phase == Phase::Finished) return;
+            if (!write->result().isEmpty() && !m_historyWarning) {
+                m_historyWarning = true;
+                KNotification::event(KNotification::Warning, tr("Upload history"),
+                    tr("Upload completed, but history could not be updated. %1").arg(write->result()),
+                    QStringLiteral("dialog-warning"));
+            }
+            startNextUpload();
+        });
+        write->setFuture(QtConcurrent::run(UploadHistory::append, entry));
     });
 }
 

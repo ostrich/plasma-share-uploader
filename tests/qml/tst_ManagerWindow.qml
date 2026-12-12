@@ -59,6 +59,53 @@ Item {
             mouseClick(tabs.itemAt(index));
             waitForRendering(win.contentItem);
         }
+        function test_historyPreferences() {
+            verify(Fixture.seedHistory());
+            function openHistoryPrefs() {
+                mouseClick(item("openPreferences"));
+                tryCompare(item("preferencesDialog"), "opened", true);
+                mouseClick(item("preferenceTabs").itemAt(4));
+                waitForRendering(win.contentItem);
+            }
+            openHistoryPrefs();
+            const dialog = item("preferencesDialog");
+            verify(!item("historyEnabled").checked);
+            mouseClick(item("historyEnabled"));
+            mouseClick(item("manageExclusions"));
+            const exclusions = item("historyExclusions");
+            tryCompare(exclusions, "opened", true);
+            verify(Fixture.screenshot(win, "history-exclusions"));
+            mouseClick(item("exclusionList").itemAtIndex(0));
+            mouseClick(exclusions.standardButton(Dialog.Ok));
+            tryCompare(exclusions, "visible", false);
+            compare(dialog.values.historyExcludedTargets.length, 1);
+            item("limitEntries").click();
+            edit("historyEntries", "0");
+            item("preferencesSave").click();
+            verify(dialog.failure.length > 0);
+            edit("historyEntries", "5");
+            verify(Fixture.screenshot(win, "history-preferences"));
+            item("preferencesSave").click();
+            const prune = item("confirmRetention");
+            tryCompare(prune, "opened", true);
+            compare(prune.count, 10);
+            compare(Fixture.historySize(), 15);
+            mouseClick(prune.standardButton(Dialog.Cancel));
+            tryCompare(prune, "visible", false);
+            item("preferencesSave").click();
+            tryCompare(prune, "opened", true);
+            compare(prune.count, 10);
+            mouseClick(prune.standardButton(Dialog.Save));
+            tryCompare(dialog, "visible", false);
+            openHistoryPrefs();
+            verify(item("historyEnabled").checked);
+            compare(dialog.values.historyExcludedTargets.length, 1);
+            compare(dialog.values.historyMaxEntries, 5);
+            compare(Fixture.historySize(), 5);
+            verify(!dialog.dirty);
+            verify(Fixture.screenshot(win, "history-saved"));
+            item("preferencesDiscard").click();
+        }
         function test_preferences() {
             const m = Fixture.manager;
             win.width = 960;
@@ -875,6 +922,13 @@ Item {
             tryCompare(manual, "visible", false);
         }
         function test_uploadThroughButton() {
+            mouseClick(item("openPreferences"));
+            const dialog = item("preferencesDialog");
+            tryCompare(dialog, "opened", true);
+            mouseClick(item("preferenceTabs").itemAt(4));
+            item("historyEnabled").click();
+            item("preferencesSave").click();
+            tryCompare(dialog, "visible", false);
             Fixture.startServer();
             tab(6);
             mouseClick(item("uploadTestFile"));
@@ -883,6 +937,7 @@ Item {
             });
             verify(Fixture.manager.test.responseBody.includes("https://files.example/qml-test"));
             verify(Fixture.manager.test.diagnostics.includes("https://files.example/qml-test"));
+            compare(Fixture.historySize(), 0);
         }
 
         name: "ManagerWindow"

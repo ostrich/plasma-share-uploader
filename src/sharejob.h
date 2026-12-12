@@ -40,6 +40,7 @@ private:
     AppPreferences m_preferences;
     QString m_firstFailure;
     int m_failures = 0;
+    bool m_historyWarning = false;
     ParsedTargetConfig m_targetConfig;
     TargetUploader m_uploader;
     QStringList m_files;

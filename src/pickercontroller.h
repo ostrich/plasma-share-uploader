@@ -36,7 +36,7 @@ public:
     Q_INVOKABLE void choose(int index);
     Q_INVOKABLE void reject();
     Q_INVOKABLE void reload();
-    Q_INVOKABLE void configure();
+    Q_INVOKABLE void configure(bool history = false);
 signals:
     void finished(bool accepted);
     void reloadRequested();

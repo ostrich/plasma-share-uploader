@@ -53,6 +53,8 @@ function(imshare_add_cpp_test target)
     )
 endfunction()
 
+imshare_add_cpp_test(imshare_history_tests cpp/test_history.cpp)
+
 imshare_add_cpp_test(imshare_shareinpututils_tests
     cpp/test_shareinpututils.cpp
 )

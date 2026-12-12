@@ -47,6 +47,52 @@ the batch. Turn that option off to try the remaining files once each. Completed
 links stay available and the job still reports the error. Input staging and
 credential errors stop the whole job before any files are sent.
 
+### Upload history
+
+Recording is **off by default**. In **Preferences → History**, enable **Record
+successful uploads** and save. Each successful file gets its own entry, even
+if a later file fails or you cancel the batch. The Test tab never records
+uploads. Turning off recording preserves existing entries.
+
+Use **Excluded targets…** to keep private services out of future history. Check
+each target to exclude, choose **OK**, then **Save** in Preferences. Exclusions
+are local to this computer and match the target ID, including linked presets.
+They survive display name changes. Check your exclusions after changing an ID,
+duplicating a target or moving it to another machine.
+
+By default, entries stay until you remove them. You can limit their age
+(1–36,500 days), their number (1–1,000,000 files), or both. Cleanup drops
+expired entries first, then keeps the newest entries up to the count limit.
+It runs when recording an upload, opening or refreshing History, and saving
+changed limits. Review the removal count before saving tighter limits.
+Limits still apply to existing entries when recording is off. There is no
+background cleanup while the app is closed.
+
+Choose **History…** in Settings or the Share picker, **Open History…** in
+Preferences, or run `plasma-share-uploader-config --history`.
+
+- Search with Ctrl+F by filename, target name, target ID or share URL. Filter
+  by historical target ID and click a column heading to sort.
+- Select files with Ctrl-click, Shift-click or Ctrl+A in the list. **Copy Links**
+  or Ctrl+C copies the selected share URLs in displayed order using your saved
+  clipboard format and separator. **Copy** in the details pane copies an
+  individual link as plain text.
+- History does not fetch previews. **Open** hands a link to the browser.
+  **Opening a deletion link may immediately delete the remote file.** History
+  asks first. Deletion links are excluded from search and bulk copy.
+- **Remove Selected** or Delete stages local removals. **Clear History…**
+  includes entries hidden by filters. Choose **Save** or Ctrl+S to apply, or
+  **Discard** to undo. Neither action contacts the upload service. New uploads
+  arriving after you staged the removals are preserved.
+
+History lives in `$XDG_STATE_HOME/plasma-share-uploader/history.jsonl`
+(usually `~/.local/state/plasma-share-uploader/history.jsonl`). Each line is
+one JSON object with a UUID, UTC timestamp, original filename, target ID and
+name, share URL and any thumbnail and deletion URLs. The file is owner-only
+and **unencrypted**. Protect it and its backups. Anyone with a deletion link
+may be able to delete the upload. If History reports unreadable lines, those
+lines stay in the file even after clearing valid entries.
+
 ### Storage
 
 Preferences are saved in `~/.config/plasma-share-uploader/settings.json`
@@ -54,8 +100,7 @@ under the XDG config directory, separate from target definitions and exports.
 Missing settings use the defaults. If the file changes while Preferences is
 open, reopen the dialog before saving. The last selection uses only the target
 ID in `$XDG_STATE_HOME/plasma-share-uploader/last-target` (normally under
-`~/.local/state`). Turning off remembering clears it on Save. No upload history
-or uploaded links are stored by these preferences.
+`~/.local/state`). Turning off remembering clears it on Save.
 
 ## Add and manage targets
 
@@ -239,7 +284,7 @@ The app never retrieves wallet values to embed them in an export.
 This release supports our single-target JSON format, version 1. Older imports
 remain editable as disabled drafts but require the [manual format changes](target-format.md#updating-older-targets)
 before enabling; there is no automatic conversion. ShareX `.sxcu` conversion,
-bulk transfer, declared service-setup forms, and upload history remain in
+bulk transfer and declared service-setup forms remain in
 the [plan](configuration-app-plan.md).
 
 ## Test an unsaved draft
@@ -313,6 +358,6 @@ ctest --test-dir build --output-on-failure
 ```
 
 Creating that empty test directory deliberately suppresses default activation.
-The directory options only redirect target definitions. Global preferences, the
-icon cache and KWallet still use the current desktop environment. Automated credential tests inject an in-memory
+The directory options only redirect target definitions. Global preferences,
+history, the icon cache and KWallet still use the current desktop environment. Automated credential tests inject an in-memory
 store and send uploads only to a loopback HTTP server.

@@ -58,7 +58,8 @@ public:
     Q_INVOKABLE void confirm(bool accepted);
     Q_INVOKABLE bool save();
     Q_INVOKABLE QVariantMap openPreferences();
-    Q_INVOKABLE QString savePreferences(const QVariantMap& values, bool clearIcons);
+    Q_INVOKABLE void savePreferences(const QVariantMap& values, bool clearIcons, int confirmedCount);
+    Q_INVOKABLE void openHistory();
     Q_INVOKABLE QString linkPreview(const QVariantMap& values) const;
     Q_INVOKABLE void importFile(const QUrl& url);
     Q_INVOKABLE void cancelExport();
@@ -76,6 +77,7 @@ signals:
     void showTab(int index);
     void focusIssue(int tab, const QStringList &path);
     void closeReady();
+    void preferencesFinished(const QString& error, int previewCount);
 
 private:
     void guard(std::function<void()> next);

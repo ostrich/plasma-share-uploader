@@ -14,8 +14,9 @@ qt_add_qml_module(imshare_ui
         ../targetmanagercontroller.h ../targetmanagercontroller.cpp
         ../uploadtestrunner.h ../uploadtestrunner.cpp
         ../pickercontroller.h ../pickercontroller.cpp
+        ../historymodel.h ../historymodel.cpp
     QML_FILES
-        ManagerWindow.qml ManagerDialogs.qml PreferencesDialog.qml TargetSidebar.qml
+        ManagerWindow.qml ManagerDialogs.qml PreferencesDialog.qml HistoryPreferences.qml HistoryWindow.qml TargetSidebar.qml
         PageScrollView.qml FormPage.qml FieldLine.qml StringTable.qml DraftTable.qml OrderedList.qml
         GeneralPage.qml RequestPage.qml CredentialsPage.qml ResponsePage.qml
         ExtractorEditor.qml BeforeUploadPage.qml JsonPage.qml TestPage.qml

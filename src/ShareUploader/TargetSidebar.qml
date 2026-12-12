@@ -183,6 +183,12 @@ ColumnLayout {
     }
     Button {
         Layout.fillWidth: true
+        objectName: "openHistory"
+        text: qsTr("History…")
+        onClicked: root.controller.openHistory()
+    }
+    Button {
+        Layout.fillWidth: true
         objectName: "openPreferences"
         text: qsTr("Preferences…")
         enabled: !root.controller.test.busy

@@ -85,13 +85,13 @@ void PickerController::reload()
         emit reloadRequested();
     }
 }
-void PickerController::configure()
+void PickerController::configure(bool history)
 {
     QString executable = QStringLiteral(PLASMA_SHARE_UPLOADER_CONFIG_PATH);
 #ifdef PLASMA_SHARE_UPLOADER_DEV_CONFIG_PATH
     executable = QStringLiteral(PLASMA_SHARE_UPLOADER_DEV_CONFIG_PATH);
 #endif
-    if (!QProcess::startDetached(executable, { })) {
+    if (!QProcess::startDetached(executable, history ? QStringList { QStringLiteral("--history") } : QStringList {})) {
         m_message = tr("Could not start %1").arg(executable);
         emit messageChanged();
     }

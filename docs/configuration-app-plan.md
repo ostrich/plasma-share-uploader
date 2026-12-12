@@ -1,7 +1,7 @@
 # Configuration application: planning and requirements
 
 Status: Phase 1 implementation authorized by the user on 2026-09-09 and now
-implemented. Global preferences from Phase 2 are also implemented. Created
+implemented. Global preferences and opt-in upload history are also implemented. Created
 2026-09-09 following the configuration-app brainstorm.
 Baseline: version 0.3.0, commit `e711558`.
 
@@ -370,7 +370,7 @@ Avoid making history or full ShareX compatibility prerequisites for this release
 
 ### Phase 3: workflows supported by demonstrated use
 
-- [ ] Add opt-in history and deletion-link retrieval.
+- [x] Add opt-in history and deletion-link retrieval.
 - [ ] Design explicit remote-deletion operations if needed.
 - [ ] Improve batch recovery/retry controls and consider bounded parallel uploads.
 - [ ] Evaluate per-upload prompts, richer templates, and additional service/auth protocols.
@@ -425,7 +425,7 @@ provider's documentation or service block unrelated local configuration work.
 | Preference ownership | Choose config/state locations; define any per-target exceptions explicitly without creating a generic override system. |
 | File constraints | Decide size-limit units and whether constraints are evaluated before preprocessing, after it, or at both stages. |
 | Import scope | Define the exact supported SXCU subset and behavior for embedded secrets and executable actions. |
-| History and deletion | Choose storage, retention, protection for deletion links, and requirements for actual remote deletion. |
+| History and deletion | See [Upload history](configuration-app.md#upload-history) for local JSONL storage, retention and deletion links. Automated remote deletion remains out of scope. |
 | Initial settings scope | Resolved: first release focuses on targets, existing-format editing, credentials, native JSON transfer, and tests. Broader preferences follow. |
 
 ## References

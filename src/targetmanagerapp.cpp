@@ -22,7 +22,14 @@ int main(int argc, char** argv)
         QStringLiteral("directory") });
     parser.addOption({ QStringLiteral("presets-dir"), QStringLiteral("Use an alternate packaged preset directory"),
         QStringLiteral("directory") });
+    parser.addOption({ QStringLiteral("history"), QStringLiteral("Open upload history") });
     parser.process(app);
+    if (parser.isSet(QStringLiteral("history"))) {
+        QQmlApplicationEngine engine;
+        engine.loadFromModule(QStringLiteral("ShareUploader"), QStringLiteral("HistoryWindow"));
+        if (engine.rootObjects().isEmpty()) return 1;
+        return app.exec();
+    }
     TargetManagerController controller(
         parser.value(QStringLiteral("presets-dir")), parser.value(QStringLiteral("targets-dir")));
     QQmlApplicationEngine engine;

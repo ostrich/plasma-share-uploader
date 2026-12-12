@@ -1,5 +1,10 @@
 #include "targetmanagercontroller.h"
 #include "apppreferences.h"
+#include "uploadhistory.h"
+#include <QtConcurrentRun>
+#include <QFutureWatcher>
+#include <QProcess>
+#include <QCoreApplication>
 #include "targeticonprovider.h"
 #include "jsonutils.h"
 #include <QDesktopServices>
@@ -642,24 +647,60 @@ QVariantMap TargetManagerController::openPreferences()
         ids << settings.preferredTarget;
         labels << tr("%1 (unavailable)").arg(settings.preferredTarget);
     }
-    return { { u"values"_s, settings.toJson().toVariantMap() }, { u"defaults"_s, AppPreferences().toJson().toVariantMap() },
+    QVariantList targets;
+    QSet<QString> known;
+    for (const auto& entry : m_entries) {
+        const auto id = entry.object.value(u"id").toString();
+        if (id.isEmpty() || known.contains(id) || entry.kind == TargetFileStore::Kind::Template) continue;
+        known.insert(id);
+        targets << QVariantMap { { u"id"_s, id }, { u"name"_s, TargetListModel::displayName(entry.object, entry.path) } };
+    }
+    for (const auto& id : settings.historyExcludedTargets)
+        if (!known.contains(id))
+            targets << QVariantMap { { u"id"_s, id }, { u"name"_s, tr("Unavailable") } };
+    return { { u"historyTargets"_s, targets }, { u"values"_s, settings.toJson().toVariantMap() }, { u"defaults"_s, AppPreferences().toJson().toVariantMap() },
         { u"ids"_s, ids }, { u"labels"_s, labels }, { u"error"_s, error } };
 }
 
-QString TargetManagerController::savePreferences(const QVariantMap& values, bool clearIcons)
+void TargetManagerController::openHistory()
+{
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), { QStringLiteral("--history") }))
+        emit error(tr("Could not open upload history."));
+}
+
+void TargetManagerController::savePreferences(const QVariantMap& values, bool clearIcons, int confirmedCount)
 {
     const auto object = QJsonObject::fromVariantMap(values);
     const auto settings = AppPreferences::fromJson(object);
-    if (settings.toJson() != object) return tr("Check the preference values before saving.");
-    const auto error = settings.save(m_preferencesSnapshot);
-    if (!error.isEmpty()) return error;
-    if (clearIcons && !TargetIconProvider::clearCache()) {
-        AppPreferences::load(&m_preferencesSnapshot);
-        return tr("Preferences saved, but some cached icons could not be removed.");
+    if (settings.toJson() != object) {
+        emit preferencesFinished(tr("Check the preference values before saving."), 0);
+        return;
     }
-    m_message = tr("Preferences saved. Changes take effect on the next share.");
-    emit changed();
-    return {};
+    auto* task = new QFutureWatcher<UploadHistory::Result>(this);
+    connect(task, &QFutureWatcher<UploadHistory::Result>::finished, this, [this, task]() {
+        task->deleteLater();
+        const auto result = task->result();
+        if (result.preferencesSaved) {
+            AppPreferences::load(&m_preferencesSnapshot);
+            m_message = tr("Preferences saved. Changes take effect on the next share.");
+            emit changed();
+        }
+        emit preferencesFinished(result.error, result.previewCount);
+    });
+    task->setFuture(QtConcurrent::run([snapshot = m_preferencesSnapshot, settings, clearIcons, confirmedCount]() {
+        const auto previous = AppPreferences::fromJson(QJsonDocument::fromJson(snapshot).object());
+        UploadHistory::Result result;
+        if (settings.historyMaxAgeDays != previous.historyMaxAgeDays
+            || settings.historyMaxEntries != previous.historyMaxEntries)
+            result = UploadHistory::saveRetention(settings, snapshot, confirmedCount);
+        else {
+            result.error = settings.save(snapshot);
+            result.preferencesSaved = result.error.isEmpty();
+        }
+        if (result.preferencesSaved && clearIcons && !TargetIconProvider::clearCache())
+            result.error = tr("Preferences saved, but some cached icons could not be removed.");
+        return result;
+    }));
 }
 
 QString TargetManagerController::linkPreview(const QVariantMap& values) const

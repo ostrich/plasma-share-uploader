@@ -12,7 +12,7 @@ ApplicationWindow {
     flags: Qt.Dialog
     height: 360
     minimumHeight: 300
-    minimumWidth: 420
+    minimumWidth: Math.max(420, actions.implicitWidth + 24)
     objectName: "targetPicker"
     title: qsTr("Upload To…")
     width: 460
@@ -29,11 +29,19 @@ ApplicationWindow {
         anchors.margins: 12
         spacing: 8
 
-        Label {
-            Layout.fillWidth: true
-            text: targets.count ? qsTr("Choose an upload target:") : qsTr("No compatible targets. Configure targets, then reload the list.")
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+        RowLayout {
+            Label {
+                Layout.fillWidth: true
+                text: targets.count ? qsTr("Choose an upload target:") : qsTr("No compatible targets. Configure targets, then reload the list.")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Button {
+                text: qsTr("%1 errors").arg(root.controller.diagnosticCount)
+                visible: root.controller.diagnosticCount > 0
+
+                onClicked: details.open()
+            }
         }
         ScrollView {
             Layout.fillHeight: true
@@ -135,6 +143,7 @@ ApplicationWindow {
             wrapMode: Text.Wrap
         }
         RowLayout {
+            id: actions
             Button {
                 icon.name: "configure"
                 objectName: "configureTargets"
@@ -149,10 +158,9 @@ ApplicationWindow {
                 onClicked: root.controller.reload()
             }
             Button {
-                text: qsTr("%1 errors").arg(root.controller.diagnosticCount)
-                visible: root.controller.diagnosticCount > 0
-
-                onClicked: details.open()
+                objectName: "pickerHistory"
+                text: qsTr("History…")
+                onClicked: root.controller.configure(true)
             }
             Item {
                 Layout.fillWidth: true

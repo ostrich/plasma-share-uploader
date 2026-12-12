@@ -53,9 +53,18 @@ void RuntimePluginTest::controllerLifecycle()
     QVERIFY(QDir().mkpath(configRoot + QStringLiteral("/targets")));
     QFile settings(configRoot + QStringLiteral("/settings.json"));
     QFile::remove(settings.fileName());
+    const auto historyPath = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)
+        + QStringLiteral("/plasma-share-uploader/history.jsonl");
+    QFile::remove(historyPath);
     auto writePreferences = [&]() {
         QVERIFY(settings.open(QIODevice::WriteOnly));
-        settings.write(R"({"copyLinks":false,"notifySuccess":false})");
+        QJsonObject preferences {
+            { QStringLiteral("copyLinks"), false }, { QStringLiteral("notifySuccess"), false },
+            { QStringLiteral("historyEnabled"), true }
+        };
+        if (linkedPreset)
+            preferences.insert(QStringLiteral("historyExcludedTargets"), QJsonArray { QStringLiteral("raw") });
+        settings.write(QJsonDocument(preferences).toJson());
         settings.close();
     };
     if (linkedPreset) writePreferences();
@@ -130,6 +139,9 @@ void RuntimePluginTest::controllerLifecycle()
             item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
     };
     QVERIFY(picker->findChild<QQuickItem*>(QStringLiteral("configureTargets"))->isEnabled());
+    auto* history = findQuickItem(picker, QStringLiteral("pickerHistory"));
+    QVERIFY(history && history->isVisible() && history->isEnabled());
+    QVERIFY(history->mapToScene(QPointF(history->width(), 0)).x() <= picker->width());
     if (startEmpty && !cancelPicker) {
         writePreferences();
         QFile added(activeFile);
@@ -147,6 +159,7 @@ void RuntimePluginTest::controllerLifecycle()
     QVERIFY2(controller->property("state").toInt() == 3, qPrintable(errorText)); // Finished
     QCOMPARE(controller->property("observedStates").toString(), QStringLiteral("2,3,"));
     QCOMPARE(server.requests().size(), cancelPicker ? 0 : 1);
+    QCOMPARE(QFile::exists(historyPath), startEmpty && !cancelPicker);
     if (!cancelPicker) {
         QCOMPARE(server.requests().first().body, QByteArray("plugin body"));
         QCOMPARE(QGuiApplication::clipboard()->text(), linkedPreset || startEmpty
@@ -158,8 +171,10 @@ void RuntimePluginTest::controllerLifecycle()
 int main(int argc, char** argv)
 {
     QTemporaryDir isolated;
+    if (!isolated.isValid()) return 1;
     qputenv("XDG_CONFIG_HOME", isolated.filePath(QStringLiteral("config")).toUtf8());
     qputenv("XDG_CACHE_HOME", isolated.filePath(QStringLiteral("cache")).toUtf8());
+    qputenv("XDG_STATE_HOME", isolated.filePath(QStringLiteral("state")).toUtf8());
     QApplication app(argc, argv);
     const QString pluginRoot = isolated.filePath(QStringLiteral("plugins"));
     const QString purposeDir = pluginRoot + QStringLiteral("/kf6/purpose");
