@@ -1,3 +1,4 @@
+#include "targetuploader_utils.h"
 #include "testcontroller.h"
 #include "jsonutils.h"
 #include "targetfilestore.h"
@@ -95,11 +96,10 @@ void TestController::setFile(const QString& value)
 QString TestController::destination() const
 {
     const auto url = m_draft->stringValue({ QStringLiteral("request"), QStringLiteral("url") });
-    if (url.contains(QStringLiteral("${")))
+    if (TargetUploaderUtils::requestPlaceholder().match(url).hasMatch())
         return tr("Templated endpoint · verify Request before uploading");
     const QUrl endpoint(url, QUrl::StrictMode);
-    if (!endpoint.isValid() || endpoint.host().isEmpty()
-        || (endpoint.scheme() != QLatin1StringView("http") && endpoint.scheme() != QLatin1StringView("https")))
+    if (!TargetUploaderUtils::isHttpUrl(endpoint))
         return tr("Invalid endpoint");
     return endpoint.toString(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
 }
@@ -123,8 +123,7 @@ void TestController::validate()
 {
     if (!valid())
         return;
-    ParsedTargetConfig config;
-    TargetConfigParser::parse(m_draft->document(), &config);
+    const auto& config = m_draft->parsed();
     QStringList messages;
     if (config.request.url.contains(QStringLiteral("${")))
         messages.append(tr("Endpoint contains placeholders. The final URL has not been checked."));
@@ -155,7 +154,7 @@ void TestController::start(bool previewOnly)
         log(tr("Request definition (credentials concealed):\n%1")
                 .arg(
                     ConfigJson::text(TargetFileStore::portable(m_draft->document()).value(QStringLiteral("request")))));
-    m_runner.start(m_draft->document(), m_file, previewOnly);
+    m_runner.start(m_draft->parsed(), m_file, previewOnly);
 }
 void TestController::parseResponse()
 {
@@ -178,8 +177,7 @@ void TestController::parseResponse()
     info.statusCode = m_status;
     info.headers = m_headers.jsonValue().toObject();
     info.responseText = m_body;
-    ParsedTargetConfig config;
-    TargetConfigParser::parse(m_draft->document(), &config);
+    const auto& config = m_draft->parsed();
     TargetUploader uploader(config);
     auto result = uploader.parseResponse(info);
     result.redactTestResult(CredentialStore::secretValues(config.request, {}));
@@ -226,9 +224,7 @@ void TestController::rebuildTree()
         if (value.isObject()) {
             const auto object = value.toObject();
             for (auto it = object.begin(); it != object.end() && remaining > 0; ++it) {
-                auto token = it.key();
-                token.replace(QStringLiteral("~"), QStringLiteral("~0"))
-                    .replace(QStringLiteral("/"), QStringLiteral("~1"));
+                const auto token = TargetUploaderUtils::encodeJsonPointerToken(it.key());
                 add(item, it.key(), it.value(), pointer + QLatin1Char('/') + token, depth + 1);
             }
         } else if (value.isArray()) {

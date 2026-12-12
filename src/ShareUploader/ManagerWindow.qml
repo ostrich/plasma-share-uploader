@@ -33,8 +33,9 @@ ApplicationWindow {
         }
         return true;
     }
-    function navigateIssue(tab, path) {
-        tabs.currentIndex = tab;
+    function navigateIssue(issue) {
+        const path = issue.path;
+        tabs.currentIndex = issue.tab;
         if (path[0] === "preUpload" && path.length > 1) {
             const rules = findControl(root.contentItem, "preRules");
             if (rules) rules.currentIndex = Number(path[1]);
@@ -45,8 +46,10 @@ ApplicationWindow {
                 if (commands) commands.currentIndex = Number(path[3]);
             }
             Qt.callLater(function () {
-                if (path.join("/").startsWith("request/body/value")
+                if (path[0] === "request" && path[1] === "body" && path[2] === "value"
                     && focusControl(findControl(root.contentItem, "jsonBody"))) return;
+                if ((path[0] === "request" && path[1] === "body" || path[0] === "response")
+                    && path.length === 2 && focusControl(findControl(root.contentItem, path.join(".") + ".type"))) return;
                 for (let length = path.length; length > 0; --length) {
                     const name = path.slice(0, length).join(".");
                     const control = findControl(root.contentItem, name);
@@ -54,8 +57,10 @@ ApplicationWindow {
                         const row = control.rows.fieldRow(path[length] || "");
                         const list = findControl(control, name + ".rows");
                         if (row >= 0 && list) {
+                            list.currentIndex = row;
                             list.positionViewAtIndex(row, ListView.Contain);
-                            const column = control.rows.map && length === path.length ? ".name." : ".value.";
+                            const keyError = length === path.length || issue.code.startsWith("request.headers.key.");
+                            const column = control.rows.map && keyError ? ".name." : ".value.";
                             Qt.callLater(function () { focusControl(findControl(control, name + column + row)); });
                             return;
                         }
@@ -63,7 +68,9 @@ ApplicationWindow {
                     if (focusControl(control)) return;
                 }
                 tabs.currentIndex = 5;
-                focusControl(findControl(root.contentItem, "targetJson"));
+                const editor = findControl(root.contentItem, "targetJson");
+                if (focusControl(editor) && issue.cursor >= 0)
+                    editor.cursorPosition = Math.min(editor.length, issue.cursor);
             });
         });
     }
@@ -104,7 +111,6 @@ ApplicationWindow {
             // Finish the original closing event before retrying an approved close.
             Qt.callLater(root.close);
         }
-        function onFocusIssue(tab, path) { root.navigateIssue(tab, path); }
         function onShowTab(index) {
             tabs.currentIndex = index;
         }
@@ -360,6 +366,7 @@ ApplicationWindow {
     }
     ManagerDialogs {
         id: dialogs
+        onIssueChosen: issue => Qt.callLater(root.navigateIssue, issue)
 
         controller: root.controller
     }

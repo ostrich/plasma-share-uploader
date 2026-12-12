@@ -1,5 +1,6 @@
 #include "targetrequestconfigparser.h"
 #include "targetformat.h"
+#include "targetuploader_utils.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -7,51 +8,50 @@
 #include <QSet>
 
 namespace {
-const QRegularExpression kPlaceholderPattern(QStringLiteral(R"(\$\{([A-Z_]+)\})"));
+using TargetFormat::appendDiagnostic;
 
-bool appendDiagnostic(
-    QList<TargetDiagnostic>* diagnostics, const QString& jsonPath, const QString& code, const QString& message)
-{
-    if (diagnostics) {
-        diagnostics->append(TargetDiagnostic { TargetDiagnosticSeverity::Error, { }, jsonPath, code, message });
-    }
-    return false;
-}
-
-bool validateWalletReferences(const QJsonValue& value, const QString& path, QList<TargetDiagnostic>* diagnostics)
+bool validateReferences(const QJsonValue& value, const QString& path, QList<TargetDiagnostic>* diagnostics,
+    bool jsonBody = false)
 {
     bool ok = true;
     if (value.isString()) {
         const auto text = value.toString();
-        const QRegularExpression keyPattern(QStringLiteral("\\A[A-Za-z0-9_.-]+\\z"));
-        qsizetype offset = 0;
-        while ((offset = text.indexOf(QStringLiteral("${WALLET:"), offset)) >= 0) {
-            const auto end = text.indexOf(QLatin1Char('}'), offset);
-            if (end < 0 || !keyPattern.match(text.mid(offset + 9, end - offset - 9)).hasMatch()) {
+        static const QRegularExpression token(QStringLiteral(R"(\$\{(WALLET:|ENV:|[A-Z_]+\}))"));
+        auto matches = token.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const auto name = match.capturedView(1);
+            if (!jsonBody && !name.endsWith(QLatin1Char(':'))) continue;
+            if (TargetUploaderUtils::requestPlaceholder().match(text, match.capturedStart(),
+                    QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption).hasMatch()) continue;
+            if (name == u"WALLET:")
                 return appendDiagnostic(diagnostics, path, QStringLiteral("request.wallet.invalid"),
-                    QStringLiteral(
-                        "Wallet references must use ${WALLET:name} with letters, digits, dot, dash, or underscore."));
-            }
-            offset = end + 1;
+                    QStringLiteral("Use ${WALLET:name} with letters, digits, dot, dash or underscore."));
+            if (name == u"ENV:")
+                return appendDiagnostic(diagnostics, path, QStringLiteral("request.env.invalid"),
+                    QStringLiteral("Use ${ENV:NAME} with letters, digits or underscores. The name cannot start with a digit."));
+            return appendDiagnostic(diagnostics, path, QStringLiteral("request.body.value.placeholder.unsupported"),
+                QStringLiteral("Unsupported JSON placeholder %1.").arg(match.captured()));
         }
     } else if (value.isObject()) {
         const auto object = value.toObject();
         for (auto it = object.begin(); it != object.end(); ++it)
-            ok = validateWalletReferences(it.value(), path + QLatin1Char('/') + it.key(), diagnostics) && ok;
+            ok = validateReferences(it.value(), path + QLatin1Char('/') + TargetUploaderUtils::encodeJsonPointerToken(it.key()),
+                     diagnostics, jsonBody) && ok;
     } else if (value.isArray()) {
         const auto array = value.toArray();
-        for (int i = 0; i < array.size(); ++i)
-            ok = validateWalletReferences(array.at(i), path + QLatin1Char('/') + QString::number(i), diagnostics) && ok;
+        for (qsizetype i = 0; i < array.size(); ++i)
+            ok = validateReferences(array.at(i), path + QLatin1Char('/') + QString::number(i), diagnostics, jsonBody) && ok;
     }
     return ok;
 }
 
-bool parseStringMap(const QString& targetId, const QJsonValue& value, const QString& path, const QString& jsonPath,
+bool parseStringMap(const QJsonValue& value, const QString& path, const QString& jsonPath,
     QMap<QString, QString>* out, QList<TargetDiagnostic>* diagnostics)
 {
     if (!value.isUndefined() && !value.isObject()) {
         return appendDiagnostic(diagnostics, jsonPath, QStringLiteral("%1.type").arg(path),
-            QStringLiteral("Target '%1' %2 must be an object").arg(targetId, path));
+            QStringLiteral("Use a JSON object."));
     }
 
     bool ok = true;
@@ -60,12 +60,12 @@ bool parseStringMap(const QString& targetId, const QJsonValue& value, const QStr
     for (auto it = object.begin(); it != object.end(); ++it) {
         if (it.key().isEmpty()) {
             ok = appendDiagnostic(diagnostics, jsonPath, QStringLiteral("%1.key.empty").arg(path),
-                QStringLiteral("Target '%1' %2 keys must be non-empty strings").arg(targetId, path));
+                QStringLiteral("Enter a non-empty field name."));
         }
         if (!it.value().isString()) {
-            ok = appendDiagnostic(diagnostics, QStringLiteral("%1/%2").arg(jsonPath, it.key()),
+            ok = appendDiagnostic(diagnostics, QStringLiteral("%1/%2").arg(jsonPath, TargetUploaderUtils::encodeJsonPointerToken(it.key())),
                 QStringLiteral("%1.value.type").arg(path),
-                QStringLiteral("Target '%1' %2 values must be strings").arg(targetId, path));
+                QStringLiteral("Use a string value."));
             continue;
         }
         parsed.insert(it.key(), it.value().toString());
@@ -77,48 +77,6 @@ bool parseStringMap(const QString& targetId, const QJsonValue& value, const QStr
     return ok;
 }
 
-bool validateJsonValuePlaceholders(const QString& targetId, const QJsonValue& value, const QString& path,
-    const QString& jsonPath, QList<TargetDiagnostic>* diagnostics)
-{
-    if (value.isString()) {
-        bool ok = true;
-        const auto matches = kPlaceholderPattern.globalMatch(value.toString());
-        auto it = matches;
-        while (it.hasNext()) {
-            const QString placeholder = it.next().captured(1);
-            if (placeholder != QLatin1StringView("FILENAME")) {
-                ok = appendDiagnostic(diagnostics, jsonPath, QStringLiteral("%1.placeholder.unsupported").arg(path),
-                    QStringLiteral("Target '%1' %2 contains unsupported placeholder ${%3}")
-                        .arg(targetId, path, placeholder));
-            }
-        }
-        return ok;
-    }
-
-    if (value.isArray()) {
-        bool ok = true;
-        const QJsonArray array = value.toArray();
-        for (int i = 0; i < array.size(); ++i) {
-            ok = validateJsonValuePlaceholders(targetId, array.at(i), QStringLiteral("%1[%2]").arg(path).arg(i),
-                     QStringLiteral("%1/%2").arg(jsonPath).arg(i), diagnostics)
-                && ok;
-        }
-        return ok;
-    }
-
-    if (value.isObject()) {
-        bool ok = true;
-        const QJsonObject object = value.toObject();
-        for (auto it = object.begin(); it != object.end(); ++it) {
-            ok = validateJsonValuePlaceholders(targetId, it.value(), QStringLiteral("%1.%2").arg(path, it.key()),
-                     QStringLiteral("%1/%2").arg(jsonPath, it.key()), diagnostics)
-                && ok;
-        }
-        return ok;
-    }
-
-    return true;
-}
 }
 
 bool TargetRequestConfigParser::parse(
@@ -128,35 +86,51 @@ bool TargetRequestConfigParser::parse(
     if (!requestValue.isObject())
         return TargetFormat::problem(diagnostics, QStringLiteral("/request"), QStringLiteral("Must be an object"));
     const auto request = requestValue.toObject();
-    const auto targetId = target.value(QStringLiteral("id")).toString();
     const auto requestPath = QStringLiteral("/request");
     const auto bodyPath = QStringLiteral("/request/body");
     ParsedRequestConfig local;
     local.url = request.value(QStringLiteral("url")).toString();
     local.method = request.value(QStringLiteral("method")).toString();
     bool ok = TargetFormat::string(request, QStringLiteral("url"), requestPath, diagnostics, true, true);
+    if (ok) {
+        const auto path = QStringLiteral("/request/url");
+        ok = validateReferences(local.url, path, diagnostics);
+        // A leading credential can supply the entire endpoint. For fixed URLs,
+        // check the static structure without reading credentials or files.
+        const auto& token = TargetUploaderUtils::requestPlaceholder();
+        const auto first = token.match(local.url);
+        const bool dynamicOrigin = first.capturedStart() == 0 && (first.hasCaptured(u"env") || first.hasCaptured(u"wallet"));
+        if (ok && !dynamicOrigin && !TargetUploaderUtils::isHttpUrl(
+                QUrl(QString(local.url).replace(token, QStringLiteral("1")), QUrl::StrictMode)))
+            ok = TargetFormat::problem(diagnostics, path, QStringLiteral("Enter an absolute HTTP or HTTPS URL with a host."),
+                QStringLiteral("request.url.invalid"));
+    }
     if (local.method != QLatin1StringView("POST") && local.method != QLatin1StringView("PUT"))
         ok = TargetFormat::problem(
             diagnostics, requestPath + QStringLiteral("/method"), QStringLiteral("Must be POST or PUT"));
     ok = TargetFormat::removed(
              request, { "type", "multipart", "formUrlencoded", "json", "contentType" }, requestPath, diagnostics)
         && ok;
-    for (const auto key : { "url", "headers", "query" })
-        ok = validateWalletReferences(request.value(QLatin1StringView(key)),
+    for (const auto key : { "headers", "query" })
+        ok = validateReferences(request.value(QLatin1StringView(key)),
                  requestPath + QLatin1Char('/') + QString::fromLatin1(key), diagnostics)
             && ok;
-    ok = parseStringMap(targetId, request.value(QStringLiteral("headers")), QStringLiteral("request.headers"),
+    ok = parseStringMap(request.value(QStringLiteral("headers")), QStringLiteral("request.headers"),
              requestPath + QStringLiteral("/headers"), &local.headers, diagnostics)
         && ok;
     QSet<QString> names;
     for (auto it = local.headers.cbegin(); it != local.headers.cend(); ++it) {
         const auto name = it.key().toLower();
-        if (names.contains(name))
-            ok = TargetFormat::problem(diagnostics, QStringLiteral("/request/headers"),
-                QStringLiteral("Duplicate HTTP header '%1'. Header names are case-insensitive.").arg(it.key()));
+        const auto path = QStringLiteral("/request/headers/") + TargetUploaderUtils::encodeJsonPointerToken(it.key());
+        if (!name.isEmpty() && !TargetFormat::headerName(it.key()))
+            ok = TargetFormat::problem(diagnostics, path, QStringLiteral("Use a valid HTTP header name without spaces or colons."),
+                QStringLiteral("request.headers.key.invalid"));
+        else if (names.contains(name))
+            ok = TargetFormat::problem(diagnostics, path, QStringLiteral("Duplicate HTTP header. Names are case-insensitive."),
+                QStringLiteral("request.headers.key.duplicate"));
         names.insert(name);
     }
-    ok = parseStringMap(targetId, request.value(QStringLiteral("query")), QStringLiteral("request.query"),
+    ok = parseStringMap(request.value(QStringLiteral("query")), QStringLiteral("request.query"),
              requestPath + QStringLiteral("/query"), &local.query, diagnostics)
         && ok;
     const auto bodyValue = request.value(QStringLiteral("body"));
@@ -172,7 +146,7 @@ bool TargetRequestConfigParser::parse(
             && ok;
         ok = TargetFormat::string(body, QStringLiteral("contentType"), bodyPath, diagnostics) && ok;
         QMap<QString, QString> fields;
-        ok = parseStringMap(targetId, body.value(QStringLiteral("fields")), QStringLiteral("request.body.fields"),
+        ok = parseStringMap(body.value(QStringLiteral("fields")), QStringLiteral("request.body.fields"),
                  bodyPath + QStringLiteral("/fields"), &fields, diagnostics)
             && ok;
         if (type == QLatin1StringView("multipart")) {
@@ -180,7 +154,7 @@ bool TargetRequestConfigParser::parse(
             local.fileField = body.value(QStringLiteral("fileField")).toString();
             local.multipartFields = fields;
 
-            if (local.method != QLatin1StringView("POST"))
+            if (local.method == QLatin1StringView("PUT"))
                 ok = TargetFormat::problem(diagnostics, requestPath + QStringLiteral("/method"),
                     QStringLiteral("Multipart uploads require POST"));
         } else if (type == QLatin1StringView("raw")) {
@@ -199,9 +173,6 @@ bool TargetRequestConfigParser::parse(
                     QStringLiteral("Must be present; any JSON value, including null, is allowed"));
             else {
                 local.jsonValue = body.value(QStringLiteral("value"));
-                ok = validateJsonValuePlaceholders(targetId, local.jsonValue, QStringLiteral("request.body.value"),
-                         bodyPath + QStringLiteral("/value"), diagnostics)
-                    && ok;
             }
         } else {
             ok = TargetFormat::problem(diagnostics, bodyPath + QStringLiteral("/type"),
@@ -209,9 +180,9 @@ bool TargetRequestConfigParser::parse(
         }
     }
     if (local.type == RequestBodyType::Json)
-        ok = validateWalletReferences(local.jsonValue, bodyPath + QStringLiteral("/value"), diagnostics) && ok;
+        ok = validateReferences(local.jsonValue, bodyPath + QStringLiteral("/value"), diagnostics, true) && ok;
     else if (local.type == RequestBodyType::Multipart || local.type == RequestBodyType::FormUrlencoded)
-        ok = validateWalletReferences(bodyValue.toObject().value(QStringLiteral("fields")),
+        ok = validateReferences(bodyValue.toObject().value(QStringLiteral("fields")),
                  bodyPath + QStringLiteral("/fields"), diagnostics)
             && ok;
     if (parsed)

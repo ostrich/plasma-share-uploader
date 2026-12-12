@@ -5,13 +5,25 @@
 #include <QRegularExpression>
 
 namespace TargetFormat {
+inline bool appendDiagnostic(QList<TargetDiagnostic>* diagnostics, const QString& path, const QString& code,
+    const QString& message)
+{
+    // Keep a pathological target from creating thousands of UI rows.
+    constexpr int limit = 200;
+    if (diagnostics && diagnostics->size() < limit)
+        diagnostics->append({ TargetDiagnosticSeverity::Error, {}, path, code, message });
+    else if (diagnostics && diagnostics->size() == limit)
+        diagnostics->append({ TargetDiagnosticSeverity::Error, {}, {}, QStringLiteral("format.truncated"),
+            QStringLiteral("More issues exist. Fix the first 200 to see the rest.") });
+    return false;
+}
+
 inline bool problem(QList<TargetDiagnostic>* diagnostics, const QString& path, const QString& message,
     const QString& code = QStringLiteral("format.invalid"))
 {
-    if (diagnostics)
-        diagnostics->append({ TargetDiagnosticSeverity::Error, { }, path, code, message });
-    return false;
+    return appendDiagnostic(diagnostics, path, code, message);
 }
+
 inline bool string(const QJsonObject& object, const QString& key, const QString& path,
     QList<TargetDiagnostic>* diagnostics, bool required = false, bool nonempty = false)
 {
@@ -37,6 +49,11 @@ inline bool removed(const QJsonObject& object, std::initializer_list<const char*
                 && ok;
     }
     return ok;
+}
+inline bool headerName(const QString& name)
+{
+    static const QRegularExpression token(QStringLiteral(R"(\A[!#$%&'*+.^_`|~A-Za-z0-9-]+\z)"));
+    return token.match(name).hasMatch();
 }
 inline bool mimeMatchesPattern(const QString& type, const QString& pattern)
 {

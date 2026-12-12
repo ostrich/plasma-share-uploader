@@ -1,8 +1,8 @@
+#include "targetuploader_utils.h"
 #include "credentialcontroller.h"
 #include "targetconfigparser.h"
 #include "jsonutils.h"
 #include <QJsonArray>
-#include <QRegularExpression>
 #include <QSet>
 
 namespace {
@@ -92,13 +92,13 @@ void CredentialController::refreshBindings()
             for (int i = 0; i < array.size(); ++i)
                 self(self, array.at(i), path + QStringList { QString::number(i) }, location);
         } else if (value.isString()) {
-            static const QRegularExpression pattern(QStringLiteral(R"(\$\{WALLET:([A-Za-z0-9_.-]+)\})"));
             const auto text = value.toString();
-            auto matches = pattern.globalMatch(text);
+            auto matches = TargetUploaderUtils::requestPlaceholder().globalMatch(text);
             QSet<QString> seen;
             while (matches.hasNext()) {
                 const auto match = matches.next();
-                const auto key = match.captured(1);
+                if (!match.hasCaptured(u"wallet")) continue;
+                const auto key = match.captured(u"wallet");
                 if (seen.contains(key)) continue;
                 seen.insert(key);
                 const auto token = match.captured();
@@ -149,7 +149,7 @@ QVariantList CredentialController::bindings() const
         if (b.location == Json) {
             auto parts = b.path.mid(3);
             for (auto& part : parts)
-                part.replace(QLatin1Char('~'), QStringLiteral("~0")).replace(QLatin1Char('/'), QStringLiteral("~1"));
+                part = TargetUploaderUtils::encodeJsonPointerToken(part);
             field = parts.isEmpty() ? tr("Entire body") : QLatin1Char('/') + parts.join(QLatin1Char('/'));
         }
         const auto label = places.at(b.location) + QLatin1Char(' ') + field + QStringLiteral("  ·  ") + b.key;
@@ -246,8 +246,8 @@ void CredentialController::check()
 {
     if (busy())
         return;
-    ParsedTargetConfig parsed;
-    if (!m_draft->problems().isEmpty() || !TargetConfigParser::parse(m_draft->document(), &parsed)) {
+    const auto& parsed = m_draft->parsed();
+    if (!parsed.valid || m_draft->hasFormErrors()) {
         m_message = tr("Fix configuration errors first.");
         emit changed();
         return;

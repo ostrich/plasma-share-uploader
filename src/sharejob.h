@@ -41,6 +41,7 @@ private:
     QString m_firstFailure;
     int m_failures = 0;
     bool m_historyWarning = false;
+    QString m_configError;
     ParsedTargetConfig m_targetConfig;
     TargetUploader m_uploader;
     QStringList m_files;

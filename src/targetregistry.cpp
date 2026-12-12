@@ -5,7 +5,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
 #include <QStandardPaths>
@@ -77,53 +76,33 @@ bool initializeActiveTargets(const QString &bundledPath, const QString &activePa
     return true;
 }
 
-void loadTargetFile(const QString &path, QMap<QString, TargetDefinition> &targets,
-                    QMap<QString, QString> &targetPaths, QList<TargetDiagnostic> &diagnostics)
-{
-    const QFileInfo info(path);
-    if (!info.isFile()) {
-        appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.unavailable"),
-                                 info.isSymLink() ? QStringLiteral("Target link does not point to an existing file")
-                                                  : QStringLiteral("Target configuration is not a regular file"));
-        return;
-    }
-    QByteArray bytes;
-    const auto error = TargetRegistry::readFile(path, bytes);
-    if (!error.isEmpty()) {
-        appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.open_failed"), error);
-        return;
-    }
-
-    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
-    if (!doc.isObject() || doc.object().isEmpty()) {
-        appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.invalid_json_object"), QStringLiteral("Target file is not a JSON object"));
-        return;
-    }
-
-    TargetDefinition definition;
-    QList<TargetDiagnostic> fileDiagnostics;
-    if (!TargetConfigParser::parse(doc.object(), &definition.target, &fileDiagnostics)) {
-        for (TargetDiagnostic &diagnostic : fileDiagnostics) {
-            diagnostic.filePath = path;
-            diagnostics.append(diagnostic);
-        }
-        return;
-    }
-    if (targetPaths.contains(definition.id())) {
-        appendRegistryDiagnostic(diagnostics, path, QStringLiteral("/id"), QStringLiteral("target.duplicate_id"),
-                                 QStringLiteral("Target '%1' is already defined by %2").arg(definition.id(), targetPaths.value(definition.id())));
-        return;
-    }
-    targetPaths.insert(definition.id(), path);
-    targets.insert(definition.id(), definition);
 }
+
+TargetRegistry::File TargetRegistry::inspect(const QString& path, ParsedTargetConfig* parsed)
+{
+    File file;
+    file.path = path;
+    const QFileInfo info(path);
+    file.link = info.readSymLink().toUtf8();
+    file.readError = readFile(path, file.bytes);
+    if (!file.readError.isEmpty()) {
+        const bool unavailable = !info.isFile();
+        appendRegistryDiagnostic(file.diagnostics, path, {},
+            unavailable ? QStringLiteral("file.unavailable") : QStringLiteral("file.open_failed"), file.readError);
+    } else {
+        TargetConfigParser::parseBytes(file.bytes, parsed, file.diagnostics, &file.object);
+        for (auto& diagnostic : file.diagnostics) diagnostic.filePath = path;
+    }
+    return file;
 }
 
 QString TargetRegistry::readFile(const QString &path, QByteArray &bytes)
 {
     bytes.clear();
-    if (!QFileInfo(path).isFile())
-        return QStringLiteral("Target must be an existing regular file.");
+    const QFileInfo source(path);
+    if (!source.isFile())
+        return source.isSymLink() ? QStringLiteral("Target link does not point to an existing file")
+                                  : QStringLiteral("Target must be an existing regular file.");
     // Recheck the opened descriptor. A replaced symlink must never block the UI on a FIFO.
     const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return QStringLiteral("Cannot open target file.");
@@ -149,7 +128,16 @@ TargetRegistry::TargetRegistry(QString bundledPath, QString activePath)
 {
 }
 
-TargetRegistry::LoadResult TargetRegistry::loadTargets() const
+std::optional<TargetDiagnostic> TargetRegistry::ActiveIds::conflict(const QString& id, const QString& path) const
+{
+    const auto owner = paths.value(id);
+    if (owner.isEmpty() || owner == path) return std::nullopt;
+    return TargetDiagnostic { TargetDiagnosticSeverity::Error, path, QStringLiteral("/id"),
+        QStringLiteral("target.duplicate_id"),
+        QStringLiteral("Target '%1' is already defined by %2").arg(id, QFileInfo(owner).fileName()) };
+}
+
+TargetRegistry::LoadResult TargetRegistry::loadTargets(QList<File>* files) const
 {
     LoadResult result;
     const QString activePath = activeTargetsPath();
@@ -164,12 +152,23 @@ TargetRegistry::LoadResult TargetRegistry::loadTargets() const
     }
 
     QMap<QString, TargetDefinition> targets;
-    QMap<QString, QString> targetPaths;
     // System includes broken symlinks so they produce a diagnostic instead of disappearing.
     const auto entries = activeDir.entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::System, QDir::Name);
     for (const QFileInfo &entry : entries) {
         if (!entry.isDir()) {
-            loadTargetFile(entry.absoluteFilePath(), targets, targetPaths, result.diagnostics);
+            TargetDefinition definition;
+            auto file = inspect(entry.absoluteFilePath(), &definition.target);
+            if (file.diagnostics.isEmpty()) {
+                const auto id = definition.id();
+                if (auto issue = result.activeIds.conflict(id, file.path)) {
+                    file.diagnostics.append(*issue);
+                } else {
+                    result.activeIds.paths.insert(id, file.path);
+                    targets.insert(id, definition);
+                }
+            }
+            result.diagnostics += file.diagnostics;
+            if (files) files->append(std::move(file));
         }
     }
     result.targets = targets.values();

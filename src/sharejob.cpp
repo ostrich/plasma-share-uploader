@@ -56,10 +56,10 @@ ShareJob::ShareJob(const QByteArray &configJson, QObject *parent, CredentialStor
     , m_credentials(credentials ? credentials : new CredentialStore(this))
 {
     setCapabilities(KJob::Killable);
-    const QJsonObject configObject = QJsonDocument::fromJson(configJson).object();
-    if (!configObject.isEmpty()) {
+    if (!configJson.isEmpty()) {
         QList<TargetDiagnostic> diagnostics;
-        TargetConfigParser::parse(configObject, &m_targetConfig, &diagnostics);
+        if (!TargetConfigParser::parseBytes(configJson, &m_targetConfig, diagnostics))
+            m_configError = TargetDiagnostic::messages(diagnostics).join(QLatin1Char('\n'));
         m_uploader.setConfig(m_targetConfig);
     }
 }
@@ -81,6 +81,10 @@ void ShareJob::start()
     }
     m_preferences = AppPreferences::load();
     m_phase = Phase::Staging;
+    if (!m_configError.isEmpty()) {
+        QTimer::singleShot(0, this, [this] { finishError(m_configError); });
+        return;
+    }
     m_pickerParent = invokingWindow();
     // Purpose callers may remove their temporary input as soon as start() returns.
     bool incomplete = false;

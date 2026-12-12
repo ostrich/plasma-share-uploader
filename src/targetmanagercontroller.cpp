@@ -1,3 +1,4 @@
+#include "targetuploader_utils.h"
 #include "targetmanagercontroller.h"
 #include "apppreferences.h"
 #include "uploadhistory.h"
@@ -14,6 +15,7 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <algorithm>
 
 TargetManagerController::TargetManagerController(
     QString bundled, QString active, QObject* parent, CredentialStore* store)
@@ -66,19 +68,27 @@ QString TargetManagerController::state() const
                                          : tr("Outside current filter · %1").arg(TargetListModel::kindName(m_entry));
     return hasEntry() ? TargetListModel::kindName(m_entry) : tr("Choose Add Target to get started.");
 }
-QStringList TargetManagerController::diagnostics() const
+QList<TargetDiagnostic> TargetManagerController::diagnostics() const
 {
-    auto problems = hasEntry() ? m_draft.problems() : QStringList { };
-    if (!dirty())
-        problems += m_entry.problems;
+    if (!hasEntry()) return {};
+    const auto& stored = m_entry.diagnostics;
+    if (!stored.isEmpty() && (stored.first().code == u"file.unavailable" || stored.first().code == u"file.open_failed"))
+        return stored;
+    auto result = m_draft.diagnostics();
+    const auto id = m_draft.parsed().core.id;
+    const bool active = m_entry.kind == TargetFileStore::Kind::Active;
+    const bool enabling = !active && m_change == Change::Toggle;
+    if (active || enabling) {
+        if (const auto issue = m_activeIds.conflict(id, m_entry.path)) result.append(*issue);
+    }
     if (m_diskChanged)
-        problems.prepend(tr("This file changed on disk. Reload before saving; unsaved changes will not overwrite it."));
-    problems.removeDuplicates();
-    return problems;
+        result.prepend({ TargetDiagnosticSeverity::Error, {}, {}, QStringLiteral("file.changed"),
+            tr("This file changed on disk. Reload before saving. Your edits will not overwrite it.") });
+    return result;
 }
 QString TargetManagerController::diagnosticText() const
 {
-    auto details = diagnostics();
+    auto details = TargetDiagnostic::messages(diagnostics());
     if (!m_notice.isEmpty())
         details.prepend(m_notice);
     return details.join(QStringLiteral("\n\n"));
@@ -90,6 +100,8 @@ QString TargetManagerController::status() const
     if (m_diskChanged)
         return tr("File changed on disk. Reload before saving or testing.");
     const auto errors = diagnostics();
+    if (std::any_of(errors.cbegin(), errors.cend(), [](const auto& d) { return d.code == u"format.truncated"; }))
+        return tr("Needs attention: more than 200 issues");
     if (!errors.isEmpty())
         return errors.size() == 1 ? tr("Needs attention: 1 issue")
                                   : tr("Needs attention: %1 issues").arg(errors.size());
@@ -143,7 +155,7 @@ void TargetManagerController::setFilterKind(int kind)
 void TargetManagerController::refresh(const QString& select)
 {
     QStringList problems;
-    m_entries = m_store.entries(&problems);
+    m_entries = m_store.entries(&problems, &m_activeIds);
     m_targets.setEntries(m_entries);
     int selected = -1;
     for (int i = 0; i < m_entries.size(); ++i)
@@ -170,7 +182,7 @@ void TargetManagerController::refresh(const QString& select)
     } else {
         qsizetype affectedTargets = 0;
         for (const auto& entry : m_entries) {
-            if (entry.kind == TargetFileStore::Kind::Active && !entry.problems.isEmpty())
+            if (entry.kind == TargetFileStore::Kind::Active && !entry.diagnostics.isEmpty())
                 ++affectedTargets;
         }
         const auto issues
@@ -604,29 +616,24 @@ void TargetManagerController::cancelExport()
 QVariantList TargetManagerController::issues() const
 {
     QVariantList result;
-    for (const auto &message : diagnostics()) {
+    using namespace Qt::StringLiterals;
+    for (const auto& issue : diagnostics()) {
         QStringList path;
-        if (message.startsWith(QLatin1Char('/')))
-            path = message.section(QStringLiteral(": "), 0, 0).mid(1).split(QLatin1Char('/'));
-        int tab = 5;
-        if (!path.isEmpty()) {
-            const auto section = path.first();
-            if (section == QLatin1StringView("request")) tab = 1;
-            else if (section == QLatin1StringView("response")) tab = 3;
-            else if (section == QLatin1StringView("preUpload")) tab = 4;
-            else if (section != QLatin1StringView("schemaVersion")) tab = 0;
+        if (issue.jsonPath.startsWith(QLatin1Char('/'))) {
+            path = issue.jsonPath.mid(1).split(QLatin1Char('/'));
+            for (auto& part : path) part = TargetUploaderUtils::decodeJsonPointerToken(part);
         }
-        result.append(QVariantMap{{QStringLiteral("message"), message},
-                                  {QStringLiteral("path"), path}, {QStringLiteral("tab"), tab}});
+        const auto section = path.value(0);
+        int tab = 5;
+        if (section == u"request") tab = 1;
+        else if (section == u"response") tab = 3;
+        else if (section == u"preUpload") tab = 4;
+        else if (!section.isEmpty() && section != u"schemaVersion") tab = 0;
+        result.append(QVariantMap { { u"message"_s, issue.message }, { u"pointer"_s, issue.jsonPath },
+            { u"code"_s, issue.code }, { u"path"_s, path }, { u"tab"_s, tab },
+            { u"cursor"_s, issue.cursor }, { u"actionable"_s, !path.isEmpty() || issue.code == u"file.invalid_json_object" } });
     }
     return result;
-}
-void TargetManagerController::activateIssue(int index)
-{
-    const auto list = issues();
-    if (index < 0 || index >= list.size()) return;
-    const auto issue = list.at(index).toMap();
-    emit focusIssue(issue.value(QStringLiteral("tab")).toInt(), issue.value(QStringLiteral("path")).toStringList());
 }
 
 QVariantMap TargetManagerController::openPreferences()
@@ -637,7 +644,7 @@ QVariantMap TargetManagerController::openPreferences()
     QStringList ids { QString() };
     QStringList labels { tr("None") };
     for (const auto& entry : m_entries) {
-        if (entry.kind != TargetFileStore::Kind::Active || !entry.problems.isEmpty()) continue;
+        if (entry.kind != TargetFileStore::Kind::Active || !entry.diagnostics.isEmpty()) continue;
         const auto id = entry.object.value(u"id").toString();
         if (ids.contains(id)) continue;
         ids << id;

@@ -11,6 +11,7 @@ public:
     explicit UploadTestRunner(QObject *parent = nullptr, CredentialStore *credentials = nullptr);
     ~UploadTestRunner() override;
     bool busy() const { return m_phase != Phase::Idle; }
+    void start(const ParsedTargetConfig& config, const QString& file, bool previewOnly);
     void start(const QJsonObject &config, const QString &file, bool previewOnly);
     void cancel();
     void clearPreview();

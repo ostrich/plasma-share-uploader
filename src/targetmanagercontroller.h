@@ -46,7 +46,6 @@ public:
     QString status() const;
     QString diagnosticText() const;
     QVariantList issues() const;
-    Q_INVOKABLE void activateIssue(int index);
     QString message() const { return m_message; }
     QVariantMap actions() const;
     QString search() const { return m_search; }
@@ -75,7 +74,6 @@ signals:
     void fileDialogRequested(const QString& kind, const QString& name);
     void exportReviewRequested(const QString& text, const QStringList& replaced);
     void showTab(int index);
-    void focusIssue(int tab, const QStringList &path);
     void closeReady();
     void preferencesFinished(const QString& error, int previewCount);
 
@@ -90,8 +88,9 @@ private:
     void finishSave(const QString& error, const QString& destination, std::function<void()> next);
     void customize();
     void reviewExport();
-    QStringList diagnostics() const;
+    QList<TargetDiagnostic> diagnostics() const;
     TargetFileStore m_store;
+    TargetRegistry::ActiveIds m_activeIds;
     TargetDraft m_draft;
     TargetListModel m_targets;
     CredentialController m_credentials;

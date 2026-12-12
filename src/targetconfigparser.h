@@ -19,5 +19,8 @@ struct ParsedTargetConfig
 };
 
 namespace TargetConfigParser {
+QJsonObject decode(const QByteArray& bytes, QList<TargetDiagnostic>& diagnostics);
+bool parseBytes(const QByteArray& bytes, ParsedTargetConfig* parsed, QList<TargetDiagnostic>& diagnostics,
+    QJsonObject* object = nullptr);
 bool parse(const QJsonObject &target, ParsedTargetConfig *parsed, QList<TargetDiagnostic> *diagnostics = nullptr);
 }

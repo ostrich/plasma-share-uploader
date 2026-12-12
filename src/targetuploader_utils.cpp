@@ -9,20 +9,33 @@
 #include <QUrlQuery>
 #include <QtXml/QDomDocument>
 
-namespace {
-QString decodeJsonPointerToken(const QString& token)
+bool TargetUploaderUtils::isHttpUrl(const QUrl& url)
 {
-    QString out = token;
-    out.replace(QStringLiteral("~1"), QStringLiteral("/"));
-    out.replace(QStringLiteral("~0"), QStringLiteral("~"));
-    return out;
+    return url.isValid() && !url.host().isEmpty() && (url.scheme() == u"http" || url.scheme() == u"https");
 }
 
+QString TargetUploaderUtils::encodeJsonPointerToken(QString token)
+{
+    return token.replace(QLatin1Char('~'), QStringLiteral("~0")).replace(QLatin1Char('/'), QStringLiteral("~1"));
+}
+
+QString TargetUploaderUtils::decodeJsonPointerToken(QString token)
+{
+    return token.replace(QStringLiteral("~1"), QStringLiteral("/")).replace(QStringLiteral("~0"), QStringLiteral("~"));
+}
+
+const QRegularExpression& TargetUploaderUtils::requestPlaceholder()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(\$\{(FILENAME|ENV:(?<env>[A-Za-z_][A-Za-z0-9_]*)|WALLET:(?<wallet>[A-Za-z0-9_.-]+))\})"));
+    return pattern;
+}
+
+namespace {
 QString expandRequest(
     const QString& value, const QFileInfo& fileInfo, const QMap<QString, QString>& secrets, bool encodeFilename)
 {
-    static const QRegularExpression pattern(
-        QStringLiteral(R"(\$\{(FILENAME|ENV:[A-Za-z_][A-Za-z0-9_]*|WALLET:[A-Za-z0-9_.-]+)\})"));
+    const auto& pattern = TargetUploaderUtils::requestPlaceholder();
     QString result;
     qsizetype offset = 0;
     auto matches = pattern.globalMatch(value);
@@ -34,9 +47,9 @@ QString expandRequest(
             result += encodeFilename ? QString::fromLatin1(QUrl::toPercentEncoding(fileInfo.fileName()))
                                      : fileInfo.fileName();
         } else if (token.startsWith(QLatin1StringView("ENV:"))) {
-            result += QString::fromLocal8Bit(qgetenv(token.mid(4).toUtf8().constData()));
+            result += QString::fromLocal8Bit(qgetenv(match.captured(u"env").toUtf8().constData()));
         } else {
-            result += secrets.value(token.mid(7));
+            result += secrets.value(match.captured(u"wallet"));
         }
         offset = match.capturedEnd();
     }
@@ -100,7 +113,7 @@ void TargetUploaderUtils::applyHeaders(const QMap<QString, QString>& headers, co
 
 QString TargetUploaderUtils::substituteEnv(const QString& value)
 {
-    static const QRegularExpression pattern(QStringLiteral(R"(\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\})"));
+    const auto& pattern = requestPlaceholder();
     const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     QString result;
     qsizetype offset = 0;
@@ -108,7 +121,7 @@ QString TargetUploaderUtils::substituteEnv(const QString& value)
     while (matches.hasNext()) {
         const auto match = matches.next();
         result += QStringView(value).mid(offset, match.capturedStart() - offset);
-        result += environment.value(match.captured(1));
+        result += match.hasCaptured(u"env") ? environment.value(match.captured(u"env")) : match.captured();
         offset = match.capturedEnd();
     }
     result += QStringView(value).mid(offset);

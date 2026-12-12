@@ -9,6 +9,8 @@ Item {
 
     required property TargetManagerController controller
 
+    signal issueChosen(var issue)
+
     function showDetails() {
         details.open();
     }
@@ -117,63 +119,99 @@ Item {
     Dialog {
         id: details
 
-        property int pendingIssue: -1
-
+        property var pendingIssue: null
         onClosed: {
             const issue = pendingIssue;
-            pendingIssue = -1;
-            if (issue >= 0)
-                Qt.callLater(root.controller.activateIssue, issue);
+            pendingIssue = null;
+            if (issue) root.issueChosen(issue);
         }
+        onOpened: issueList.positionViewAtBeginning()
 
         anchors.centerIn: Overlay.overlay
-        height: Math.min(420, Overlay.overlay.height - 40)
+        height: Math.min(480, Overlay.overlay.height - 40,
+                         Math.max(200, issueList.contentHeight + topPadding + bottomPadding
+                                  + implicitHeaderHeight + implicitFooterHeight + 2 * spacing + 4))
         modal: true
         objectName: "diagnosticsDialog"
         standardButtons: Dialog.Close
         title: qsTr("Target diagnostics")
         width: Math.min(720, Overlay.overlay.width - 40)
 
-        ScrollView {
-            id: issueScroll
-            anchors.fill: parent
+        contentItem: ListView {
+            id: issueList
+            objectName: "diagnosticList"
             clip: true
-
-            ColumnLayout {
-                width: issueScroll.availableWidth
-                Label {
-                    Layout.fillWidth: true
-                    visible: root.controller.issues.length > 0 && text.length > 0
-                    text: root.controller.diagnosticNotice
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
+            focus: true
+            model: details.visible ? root.controller.issues : []
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { id: issueBar }
+            readonly property real rowWidth: width - issueBar.implicitWidth - 4
+            header: Label {
+                width: issueList.rowWidth
+                text: root.controller.diagnosticNotice
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                padding: text.length ? 10 : 0
+                height: text.length ? implicitHeight : 0
+                visible: text.length > 0
+            }
+            function choose(index: int) {
+                const issue = model[index];
+                if (!issue || !issue.actionable) return;
+                details.pendingIssue = issue;
+                details.close();
+            }
+            Keys.onReturnPressed: choose(currentIndex)
+            Keys.onEnterPressed: choose(currentIndex)
+            delegate: AbstractButton {
+                id: row
+                required property int index
+                required property var modelData
+                objectName: "diagnosticIssue." + index
+                width: issueList.rowWidth
+                height: contentItem.implicitHeight + topPadding + bottomPadding
+                padding: 10
+                hoverEnabled: true
+                focusPolicy: Qt.NoFocus
+                readonly property bool selected: modelData.actionable && (hovered || down
+                    || (ListView.isCurrentItem && issueList.activeFocus))
+                Accessible.name: modelData.pointer + " " + modelData.message
+                onClicked: issueList.choose(index)
+                background: Rectangle {
+                    color: row.selected ? row.palette.highlight : row.index % 2 ? row.palette.alternateBase : row.palette.base
+                    radius: 4
                 }
-                Repeater {
-                    model: root.controller.issues
-                    delegate: Button {
-                        id: issueButton
-                        required property int index
-                        required property var modelData
+                contentItem: RowLayout {
+                    spacing: 12
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        objectName: "diagnosticIssue." + index
-                        text: modelData.message
-                        contentItem: Label {
-                            text: issueButton.text
+                        Layout.minimumWidth: 0
+                        spacing: 3
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            visible: text.length > 0
+                            text: row.modelData.pointer
+                            textFormat: Text.PlainText
+                            color: row.selected ? row.palette.highlightedText : row.palette.text
+                            font.bold: true
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: row.modelData.message
+                            color: row.selected ? row.palette.highlightedText : row.palette.text
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                         }
-                        onClicked: {
-                            details.pendingIssue = index;
-                            details.close();
-                        }
                     }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: root.controller.issues.length === 0
-                    text: root.controller.diagnosticText
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
+                    Label {
+                        visible: row.modelData.actionable
+                        text: row.mirrored ? "‹" : "›"
+                        color: row.selected ? row.palette.highlightedText : row.palette.text
+                        font.pointSize: row.font.pointSize * 1.4
+                    }
                 }
             }
         }

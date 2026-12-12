@@ -1,5 +1,5 @@
 #include "constraintmatcher.h"
-#include "targetconfigvalidator.h"
+#include "targetconfigparser.h"
 #include "targetdiagnostic.h"
 #include "targetregistry.h"
 
@@ -294,7 +294,7 @@ void TargetRegistryTest::exampleTargetFilesValidate()
         QVERIFY2(doc.isObject(), qPrintable(fileName));
 
         QList<TargetDiagnostic> diagnostics;
-        QVERIFY2(TargetConfigValidator::validateTarget(doc.object(), &diagnostics),
+        QVERIFY2(TargetConfigParser::parse(doc.object(), nullptr, &diagnostics),
             qPrintable(fileName + QStringLiteral(": ") + [&diagnostics]() {
                 QStringList lines;
                 for (const TargetDiagnostic& diagnostic : diagnostics) {
@@ -406,7 +406,7 @@ void TargetRegistryTest::validatorAccumulatesMultipleDiagnosticsForOneTarget()
                 { QStringLiteral("extensions"), QJsonArray { QStringLiteral(""), QStringLiteral("bad/ext") } } } } };
 
     QList<TargetDiagnostic> diagnostics;
-    QVERIFY(!TargetConfigValidator::validateTarget(target, &diagnostics));
+    QVERIFY(!TargetConfigParser::parse(target, nullptr, &diagnostics));
     QVERIFY(std::any_of(diagnostics.begin(), diagnostics.end(),
         [](const TargetDiagnostic& diagnostic) { return diagnostic.jsonPath == QLatin1StringView("/request/url"); }));
     QVERIFY(std::any_of(diagnostics.begin(), diagnostics.end(), [](const TargetDiagnostic& diagnostic) {
@@ -525,7 +525,7 @@ void TargetRegistryTest::validatesRegexExtractors()
         }
         config.insert(QStringLiteral("response"), response);
         QList<TargetDiagnostic> diagnostics;
-        QCOMPARE(TargetConfigValidator::validateTarget(config, &diagnostics), valid);
+        QCOMPARE(TargetConfigParser::parse(config, nullptr, &diagnostics), valid);
         QCOMPARE(diagnostics.isEmpty(), valid);
         if (!valid) {
             QVERIFY(diagnostics.first().jsonPath.endsWith(QStringLiteral("/pattern"))

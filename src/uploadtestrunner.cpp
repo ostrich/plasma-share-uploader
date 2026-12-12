@@ -2,11 +2,10 @@
 #include "apppreferences.h"
 #include "asyncfilecopy.h"
 #include "constraintmatcher.h"
-#include "targetfilestore.h"
+#include "targetconfigparser.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QJsonDocument>
 #include <QMimeDatabase>
 #include <QNetworkAccessManager>
 
@@ -17,9 +16,18 @@ UploadTestRunner::~UploadTestRunner() { delete m_run.data(); }
 void UploadTestRunner::start(const QJsonObject &object, const QString &file, bool previewOnly)
 {
     if (busy()) return;
-    const auto errors = TargetFileStore::validate(QJsonDocument(object).toJson());
-    if (!errors.isEmpty()) { emit message(errors.join(QLatin1Char('\n'))); return; }
-    ParsedTargetConfig config; TargetConfigParser::parse(object, &config);
+    QList<TargetDiagnostic> diagnostics;
+    ParsedTargetConfig config;
+    if (!TargetConfigParser::parse(object, &config, &diagnostics)) {
+        emit message(TargetDiagnostic::messages(diagnostics).join(QLatin1Char('\n')));
+        return;
+    }
+    start(config, file, previewOnly);
+}
+
+void UploadTestRunner::start(const ParsedTargetConfig& config, const QString& file, bool previewOnly)
+{
+    if (busy() || !config.valid) return;
     if (!previewOnly) {
         const auto missing = CredentialStore::missingEnvironment(config.request);
         if (!missing.isEmpty()) { emit message(tr("Missing environment values: %1").arg(missing.join(QStringLiteral(", ")))); return; }

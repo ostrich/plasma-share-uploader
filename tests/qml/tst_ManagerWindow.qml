@@ -204,7 +204,7 @@ Item {
             manager.draft.setValue(["request", "headers"], {
                 "Accept": "json", "Authorization": "first", "authorization": "second"
             });
-            const index = manager.issues.findIndex(issue => issue.path.join("/") === "request/headers");
+            const index = manager.issues.findIndex(issue => issue.path.join("/") === "request/headers/authorization");
             verify(index >= 0);
             mouseClick(item("targetDiagnostics"));
             tryCompare(item("diagnosticsDialog"), "opened", true);
@@ -551,6 +551,103 @@ Item {
             tryVerify(() => editor.height >= 160);
             verify(editor.mapToItem(review.contentItem, 0, editor.height).y <= review.contentItem.height + 1);
             mouseClick(review.standardButton(Dialog.Cancel));
+        }
+        function test_diagnosticLayout() {
+            win.width = 960;
+            win.height = 720;
+            const draft = Fixture.manager.draft;
+            draft.setValue(["request", "url"], "bad");
+            draft.setValue(["request", "method"], "GET");
+            draft.setValue(["response", "url"], { type: "regex", pattern: "(" });
+            draft.setValue(["accept", "extensions"], Array(16).fill("a/b"));
+            tryCompare(win, "width", 960);
+            tryCompare(win, "height", 720);
+            waitForRendering(win.contentItem, 250);
+            mouseClick(item("targetDiagnostics"));
+            const dialog = item("diagnosticsDialog");
+            tryCompare(dialog, "opened", true);
+            waitForRendering(win.contentItem);
+            const list = item("diagnosticList");
+            tryCompare(list, "count", 19);
+            const row = list.itemAtIndex(0);
+            verify(row.width < list.width && row.width >= list.width - 40);
+            verify(row.contentItem.implicitHeight + row.topPadding + row.bottomPadding <= row.height + 1);
+            verify(row.y + row.height <= list.itemAtIndex(1).y + 1);
+            verify(Fixture.screenshot(win, "diagnostics-many"));
+            list.positionViewAtEnd();
+            tryVerify(() => !!list.itemAtIndex(18));
+            verify(Fixture.screenshot(win, "diagnostics-bottom"));
+            dialog.close();
+        }
+        function test_diagnosticSpecialKey() {
+            Fixture.manager.draft.setValue(["request", "query"], { "a": "ok", "z/~1: x": false });
+            const issue = Fixture.manager.issues[0];
+            compare(issue.pointer, "/request/query/z~1~01: x");
+            compare(issue.path[2], "z/~1: x");
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            mouseClick(item("diagnosticIssue.0"));
+            tryCompare(item("request.query.value.1"), "activeFocus", true);
+        }
+        function test_diagnosticHiddenMap() {
+            const draft = Fixture.manager.draft;
+            const original = draft.rawText;
+            draft.setValue(["request", "body"], { type: "raw", fields: { "": "x" } });
+            verify(!draft.formErrors);
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            mouseClick(item("diagnosticIssue.0"));
+            tryCompare(item("targetJson"), "activeFocus", true);
+            verify(!item("targetJson").readOnly);
+            draft.rawText = original;
+            compare(Fixture.manager.issues.length, 0);
+        }
+        function test_diagnosticSyntax() {
+            const draft = Fixture.manager.draft;
+            draft.rawText = '{\n  "é": "☀",\n  "id": }';
+            const issue = Fixture.manager.issues[0];
+            verify(issue.message.includes("line 3"));
+            verify(issue.cursor > 0 && issue.cursor <= draft.rawText.length);
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            verify(Fixture.screenshot(win, "diagnostics-syntax"));
+            item("diagnosticList").forceActiveFocus();
+            keyClick(Qt.Key_Return);
+            tryCompare(item("targetJson"), "activeFocus", true);
+            compare(item("targetJson").cursorPosition, issue.cursor);
+        }
+        function test_diagnosticWrappedPath() {
+            const field = "long/key~".repeat(22);
+            Fixture.manager.draft.setValue(["request", "query"], { [field]: false });
+            mouseClick(item("targetDiagnostics"));
+            const dialog = item("diagnosticsDialog");
+            tryCompare(dialog, "opened", true);
+            const list = item("diagnosticList");
+            tryVerify(() => !!list.itemAtIndex(0));
+            const row = list.itemAtIndex(0);
+            verify(row.contentItem.implicitHeight > row.font.pointSize * 4);
+            verify(row.contentItem.implicitHeight + row.topPadding + row.bottomPadding <= row.height + 1);
+            verify(Fixture.screenshot(win, "diagnostics-wrapped"));
+            dialog.close();
+        }
+        function test_diagnosticPreUpload() {
+            const rule = {fileHandling: "inplace_copy", mime: ["image/jpeg"], commands: [{argv: ["test", "${FILE}"]}]};
+            Fixture.manager.draft.setValue(["preUpload"], [rule, Object.assign({}, rule, {timeoutMs: 0})]);
+            compare(Fixture.manager.issues[0].pointer, "/preUpload/1/timeoutMs");
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            mouseClick(item("diagnosticIssue.0"));
+            tryCompare(item("editorTabs"), "currentIndex", 4);
+            tryCompare(item("preRules"), "currentIndex", 1);
+            tryCompare(item("preUpload.1.timeoutMs"), "activeFocus", true);
+        }
+        function test_diagnosticGroup() {
+            Fixture.manager.draft.setValue(["response", "url"], { type: "regex", pattern: "(abc)", group: 2 });
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            mouseClick(item("diagnosticIssue.0"));
+            tryCompare(item("editorTabs"), "currentIndex", 3);
+            tryCompare(item("response.url.group"), "activeFocus", true);
         }
         function test_diagnosticOpensField() {
             Fixture.manager.draft.setValue(["request", "url"], "");

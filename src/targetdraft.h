@@ -1,5 +1,5 @@
 #pragma once
-#include <QJsonObject>
+#include "targetconfigparser.h"
 #include <QMap>
 #include <QObject>
 #include <QStringList>
@@ -23,7 +23,9 @@ public:
     bool hasObject() const { return m_hasObject; }
     bool editable() const { return m_editable; }
     quint64 revision() const { return m_revision; }
-    QStringList problems() const;
+    QList<TargetDiagnostic> diagnostics() const;
+    QStringList problems() const { return TargetDiagnostic::messages(diagnostics()); }
+    const ParsedTargetConfig& parsed() const;
     bool hasFormErrors() const { return !m_errors.isEmpty(); }
     void load(const QByteArray& bytes);
     void setRawText(const QString& text);
@@ -56,6 +58,7 @@ private:
     bool m_editable = true;
     bool m_editingBody = false;
     quint64 m_revision = 0;
-    mutable quint64 m_validatedRevision = ~quint64(0);
-    mutable QStringList m_cachedProblems;
+    mutable bool m_validated = false;
+    mutable ParsedTargetConfig m_config;
+    mutable QList<TargetDiagnostic> m_diagnostics;
 };

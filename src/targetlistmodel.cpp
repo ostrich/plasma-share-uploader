@@ -43,7 +43,7 @@ QVariant TargetListModel::data(const QModelIndex& index, int role) const
         return QUrl(e.object.value(QStringLiteral("request")).toObject().value(QStringLiteral("url")).toString())
             .host();
     if (role == ProblemsRole)
-        return e.problems;
+        return e.problems();
     return { };
 }
 void TargetListModel::setEntries(const QList<TargetFileStore::Entry>& entries)
@@ -82,7 +82,7 @@ void TargetListModel::rebuild()
             show = !e.editable();
             break;
         case 4:
-            show = !e.problems.isEmpty();
+            show = !e.diagnostics.isEmpty();
             break;
         }
         const auto searchable = e.path + QLatin1Char(' ') + e.object.value(QStringLiteral("id")).toString()

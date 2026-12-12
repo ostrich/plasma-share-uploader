@@ -72,6 +72,7 @@ private slots:
     void managerImportsExportsAndKeepsDraftsDisabled();
     void managerDiscardsEditsBeforeDuplicating();
     void credentialHelpersStoreReferencesAndHandleDraftChanges();
+    void sharedDiagnostics();
     void invalidDefinitionsDoNotBlockValidTargets();
     void listResetExposesOldDataBeforeReplacement();
     void managerPresetAndDraftActions();
@@ -647,6 +648,45 @@ void TargetManagerTest::credentialHelpersStoreReferencesAndHandleDraftChanges()
         QStringLiteral("${WALLET:demo}"));
 }
 
+void TargetManagerTest::sharedDiagnostics()
+{
+    using namespace Qt::StringLiterals;
+    QTemporaryDir active, presets;
+    const auto bad = active.filePath(u"a.json"_s);
+    const auto good = active.filePath(u"b.json"_s);
+    writeBytes(bad, QJsonDocument(target(QUrl(u"relative/path"_s))).toJson());
+    writeBytes(good, QJsonDocument(target()).toJson());
+    const auto runtime = TargetRegistry(presets.path(), active.path()).loadTargets();
+    QCOMPARE(runtime.targets.size(), 1);
+    QCOMPARE(runtime.diagnostics.size(), 1);
+    QCOMPARE(runtime.diagnostics.first().filePath, bad);
+    QCOMPARE(runtime.diagnostics.first().code, u"request.url.invalid"_s);
+    TargetFileStore store(presets.path(), active.path());
+    const auto entries = store.entries();
+    QCOMPARE(entries.first().problems(), TargetDiagnostic::messages(runtime.diagnostics));
+    QVERIFY(entries.last().diagnostics.isEmpty());
+    QCOMPARE(store.save(good, readBytes(good), entries.last().revision), QString());
+
+    TargetDraft draft;
+    draft.load(readBytes(bad));
+    QCOMPARE(draft.problems(), entries.first().problems());
+    draft.setValue({u"id"_s}, QString());
+    draft.setValue({u"response"_s}, false);
+    QCOMPARE(draft.diagnostics().size(), 3);
+    QCOMPARE(draft.diagnostics().last().jsonPath, u"/response"_s);
+    draft.load(readBytes(good));
+    draft.setValue({u"response"_s, u"url"_s}, QJsonObject{{u"type"_s, u"regex"_s}, {u"pattern"_s, false}});
+    QCOMPARE(draft.diagnostics().size(), 1);
+    QCOMPARE(draft.diagnostics().first().jsonPath, u"/response/url/pattern"_s);
+    draft.load(readBytes(good));
+    draft.setValue({u"accept"_s, u"extensions"_s}, QStringList(500, u"a/b"_s));
+    QCOMPARE(draft.diagnostics().size(), 201);
+    QCOMPARE(draft.diagnostics().last().code, u"format.truncated"_s);
+    QVERIFY(!draft.parsed().valid);
+    draft.removeField({u"accept"_s});
+    QVERIFY(draft.parsed().valid);
+}
+
 void TargetManagerTest::invalidDefinitionsDoNotBlockValidTargets()
 {
     QTemporaryDir active, presets;
@@ -662,13 +702,13 @@ void TargetManagerTest::invalidDefinitionsDoNotBlockValidTargets()
     writeBytes(otherPath, QJsonDocument(invalid).toJson());
     auto entries = store.entries();
     QCOMPARE(entries.size(), 2);
-    QVERIFY(entries.first().problems.isEmpty());
-    QVERIFY(!entries.last().problems.isEmpty());
+    QVERIFY(entries.first().diagnostics.isEmpty());
+    QVERIFY(!entries.last().diagnostics.isEmpty());
     QCOMPARE(store.save(goodPath, bytes, entries.first().revision), QString { });
     writeBytes(otherPath, bytes); // A valid duplicate is ignored by the runtime.
     entries = store.entries();
-    QVERIFY(entries.first().problems.isEmpty());
-    QVERIFY(entries.last().problems.join(QLatin1Char('\n')).contains(QStringLiteral("already defined")));
+    QVERIFY(entries.first().diagnostics.isEmpty());
+    QVERIFY(entries.last().problems().join(QLatin1Char('\n')).contains(QStringLiteral("already defined")));
     QVERIFY(!store.save(otherPath, bytes, entries.last().revision).isEmpty());
     const auto runtime = TargetRegistry(presets.path(), active.path()).loadTargets();
     QCOMPARE(runtime.targets.size(), 1);
@@ -1165,7 +1205,7 @@ void TargetManagerTest::targetFileBoundaries()
     TargetManagerController manager(presets.path(), active.path());
     QSignalSpy errors(&manager, &TargetManagerController::error);
     for (const auto& entry : entries) {
-        QVERIFY(!entry.problems.isEmpty());
+        QVERIFY(!entry.diagnostics.isEmpty());
         QVERIFY(entry.bytes.isEmpty());
         QCOMPARE(TargetFileStore::revision(entry.path), entry.revision);
         manager.importFile(QUrl::fromLocalFile(entry.path));

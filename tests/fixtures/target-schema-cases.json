@@ -2321,5 +2321,116 @@
     },
     "valid": false,
     "schemaValid": true
+  },
+  {
+    "name": "relative-endpoint",
+    "target": {
+      "schemaVersion": 1,
+      "id": "example",
+      "request": {
+        "url": "uploads/file",
+        "method": "POST",
+        "body": {
+          "type": "raw"
+        }
+      },
+      "response": {
+        "url": {
+          "type": "text_url"
+        }
+      }
+    },
+    "valid": false,
+    "schemaValid": true
+  },
+  {
+    "name": "invalid-templated-scheme",
+    "target": {
+      "schemaVersion": 1,
+      "id": "example",
+      "request": {
+        "url": "ftp://example.org/${FILENAME}",
+        "method": "POST",
+        "body": {
+          "type": "raw"
+        }
+      },
+      "response": {
+        "url": {
+          "type": "text_url"
+        }
+      }
+    },
+    "valid": false,
+    "schemaValid": true
+  },
+  {
+    "name": "dynamic-endpoint",
+    "target": {
+      "schemaVersion": 1,
+      "id": "example",
+      "request": {
+        "url": "${ENV:UPLOAD_ENDPOINT}",
+        "method": "POST",
+        "body": {
+          "type": "raw"
+        }
+      },
+      "response": {
+        "url": {
+          "type": "text_url"
+        }
+      }
+    },
+    "valid": true,
+    "schemaValid": true
+  },
+  {
+    "name": "malformed-env-reference",
+    "target": {
+      "schemaVersion": 1,
+      "id": "example",
+      "request": {
+        "url": "https://example.invalid/upload",
+        "method": "POST",
+        "body": {
+          "type": "raw"
+        },
+        "query": {
+          "user": "${ENV:bad name}"
+        }
+      },
+      "response": {
+        "url": {
+          "type": "text_url"
+        }
+      }
+    },
+    "valid": false,
+    "schemaValid": true
+  },
+  {
+    "name": "invalid-header-name",
+    "target": {
+      "schemaVersion": 1,
+      "id": "example",
+      "request": {
+        "url": "https://example.invalid/upload",
+        "method": "POST",
+        "body": {
+          "type": "raw"
+        },
+        "headers": {
+          "Bad Header": "x"
+        }
+      },
+      "response": {
+        "url": {
+          "type": "text_url"
+        }
+      }
+    },
+    "valid": false,
+    "schemaValid": true
   }
 ]

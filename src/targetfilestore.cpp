@@ -1,13 +1,13 @@
 #include "targetfilestore.h"
 #include "targetconfigparser.h"
 #include "credentialstore.h"
+#include "targetuploader_utils.h"
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLockFile>
 #include <QRegularExpression>
 #include <QTemporaryFile>
@@ -24,9 +24,11 @@ bool exists(const QString &path) { const QFileInfo f(path); return f.exists() ||
 QString lockPath(const QString &active) { return QFileInfo(active).absolutePath() + QStringLiteral("/.target-manager.lock"); }
 bool reference(const QString &text)
 {
-    static const QRegularExpression pattern(QStringLiteral(
-        R"(\A(?:(?:Bearer|Basic) )?\$\{(?:ENV:[A-Za-z_][A-Za-z0-9_]*|WALLET:[A-Za-z0-9_.-]+)\}\z)"));
-    return pattern.match(text).hasMatch();
+    const auto match = TargetUploaderUtils::requestPlaceholder().match(text);
+    if (!match.hasMatch() || match.capturedEnd() != text.size()
+        || !(match.hasCaptured(u"env") || match.hasCaptured(u"wallet"))) return false;
+    const auto prefix = QStringView(text).left(match.capturedStart());
+    return prefix.isEmpty() || prefix == u"Bearer " || prefix == u"Basic ";
 }
 
 QJsonValue exportValue(const QJsonValue &value, const QString &path, const QString &id, QStringList *redacted)
@@ -34,7 +36,7 @@ QJsonValue exportValue(const QJsonValue &value, const QString &path, const QStri
     if (value.isObject()) {
         auto object = value.toObject();
         for (auto it = object.begin(); it != object.end(); ++it) {
-            const QString fieldPath = path + QLatin1Char('/') + it.key();
+            const QString fieldPath = path + QLatin1Char('/') + TargetUploaderUtils::encodeJsonPointerToken(it.key());
             const QJsonValue original = it.value();
             if (CredentialStore::sensitiveField(it.key()) && !original.isNull()
                 && (!original.isString() || (!original.toString().isEmpty() && !reference(original.toString())))) {
@@ -72,51 +74,41 @@ QByteArray TargetFileStore::revision(const QString &path)
 
 QStringList TargetFileStore::validate(const QByteArray &bytes)
 {
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(bytes, &error);
-    if (error.error != QJsonParseError::NoError) return {QStringLiteral("JSON at byte %1: %2").arg(error.offset).arg(error.errorString())};
-    if (!document.isObject()) return {QStringLiteral("A target must be a JSON object.")};
-    ParsedTargetConfig parsed;
     QList<TargetDiagnostic> diagnostics;
-    TargetConfigParser::parse(document.object(), &parsed, &diagnostics);
-    QStringList problems;
-    for (const auto &d : diagnostics) problems.append(d.jsonPath + QStringLiteral(": ") + d.message);
-    const auto url = document.object().value(QStringLiteral("request")).toObject().value(QStringLiteral("url")).toString();
-    if (!url.isEmpty() && !url.contains(QStringLiteral("${"))) {
-        const QUrl endpoint(url, QUrl::StrictMode);
-        if (!endpoint.isValid() || endpoint.host().isEmpty()
-            || (endpoint.scheme() != QLatin1StringView("https") && endpoint.scheme() != QLatin1StringView("http")))
-            problems.append(QStringLiteral("/request/url: Enter an HTTP or HTTPS URL with a host."));
-    }
-    return problems;
+    TargetConfigParser::parseBytes(bytes, nullptr, diagnostics);
+    return TargetDiagnostic::messages(diagnostics);
+}
+
+static TargetFileStore::Entry entryFromFile(const TargetRegistry::File& file, TargetFileStore::Kind kind)
+{
+    TargetFileStore::Entry entry;
+    entry.path = file.path;
+    entry.kind = kind;
+    entry.linked = !file.link.isEmpty();
+    entry.bytes = file.bytes;
+    entry.object = file.object;
+    entry.diagnostics = file.diagnostics;
+    // Hash the exact contents loaded, never a second read after an external edit.
+    if (file.readError.isEmpty() || entry.linked || QFileInfo::exists(file.path))
+        entry.revision = QCryptographicHash::hash(file.link + '\0' + file.readError.toUtf8() + '\0' + file.bytes,
+            QCryptographicHash::Sha256);
+    return entry;
 }
 
 TargetFileStore::Entry TargetFileStore::read(const QString &path, Kind kind)
 {
-    Entry entry;
-    entry.path = absolute(path);
-    entry.kind = kind;
-    const QFileInfo info(path);
-    const auto link = info.readSymLink().toUtf8();
-    entry.linked = info.isSymLink();
-    const auto error = TargetRegistry::readFile(path, entry.bytes);
-    if (error.isEmpty()) {
-        entry.object = QJsonDocument::fromJson(entry.bytes).object();
-        entry.problems = validate(entry.bytes);
-    } else entry.problems.append(error);
-    // The edit revision must describe the bytes actually loaded, not a second
-    // read that could already contain a concurrent external edit.
-    if (info.exists() || entry.linked)
-        entry.revision = QCryptographicHash::hash(link + '\0' + error.toUtf8() + '\0' + entry.bytes, QCryptographicHash::Sha256);
-    return entry;
+    return entryFromFile(TargetRegistry::inspect(absolute(path)), kind);
 }
 
-QList<TargetFileStore::Entry> TargetFileStore::entries(QStringList *problems) const
+QList<TargetFileStore::Entry> TargetFileStore::entries(QStringList *problems, TargetRegistry::ActiveIds* ids) const
 {
-    const auto result = m_registry.loadTargets(); // Shares first-run semantics with the plugin.
-    if (problems) for (const auto &d : result.diagnostics) problems->append(d.filePath + QStringLiteral(": ") + d.message);
+    QList<TargetRegistry::File> activeFiles;
+    const auto result = m_registry.loadTargets(&activeFiles);
+    if (ids) *ids = result.activeIds;
+    if (problems) for (const auto &d : result.diagnostics) problems->append(d.filePath + QStringLiteral(": ") + d.detail());
     QList<Entry> list;
-    const QList<QPair<QString, Kind>> dirs{{activePath(), Kind::Active},
+    for (const auto& file : std::as_const(activeFiles)) list.append(entryFromFile(file, Kind::Active));
+    const QList<QPair<QString, Kind>> dirs{
         {activePath() + QStringLiteral("/disabled"), Kind::Disabled}, {bundledPath(), Kind::Preset},
         {bundledPath() + QStringLiteral("/examples"), Kind::Template}};
     for (const auto &[path, kind] : dirs) {
@@ -131,13 +123,6 @@ QList<TargetFileStore::Entry> TargetFileStore::entries(QStringList *problems) co
         else if (destination.exists() || destination.isSymLink())
             entry.presetStatus = Entry::PresetStatus::Occupied;
     }
-    // Match the runtime's winner and ignored duplicates. Invalid definitions do
-    // not reserve an ID, and the first valid definition remains usable.
-    for (auto &entry : list) if (entry.kind == Kind::Active) {
-        for (const auto &diagnostic : result.diagnostics)
-            if (diagnostic.code == QLatin1StringView("target.duplicate_id") && absolute(diagnostic.filePath) == entry.path)
-                entry.problems.append(diagnostic.message);
-    }
     return list;
 }
 
@@ -150,15 +135,10 @@ bool TargetFileStore::owned(const QString &path) const
 
 QString TargetFileStore::conflict(const QJsonObject &object, const QString &exceptPath) const
 {
-    const QString id = object.value(QStringLiteral("id")).toString();
-    if (id.isEmpty()) return {};
-    for (const auto &file : QDir(activePath()).entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::System)) {
-        if (absolute(file.absoluteFilePath()) == absolute(exceptPath)) continue;
-        const auto other = read(file.absoluteFilePath(), Kind::Active);
-        if (other.problems.isEmpty() && other.object.value(QStringLiteral("id")).toString() == id)
-            return QStringLiteral("ID '%1' is already active in %2.").arg(id, file.fileName());
-    }
-    return {};
+    // Rebuild the registry under the save lock, independent of the UI snapshot.
+    const auto result = m_registry.loadTargets();
+    const auto issue = result.activeIds.conflict(object.value(u"id").toString(), exceptPath);
+    return issue ? issue->detail() : QString();
 }
 
 QString TargetFileStore::uniqueId(QString base) const
@@ -183,9 +163,11 @@ QString TargetFileStore::save(const QString &path, const QByteArray &bytes, cons
 {
     if (bytes.size() > TargetRegistry::maxTargetBytes) return QStringLiteral("Target exceeds 4 MiB.");
     if (!owned(path)) return QStringLiteral("Choose a JSON file in the active or disabled target directory.");
+    QJsonObject object;
     if (!allowInvalid || QFileInfo(path).absolutePath() == activePath()) {
-        const auto problems = validate(bytes);
-        if (!problems.isEmpty()) return problems.join(QLatin1Char('\n'));
+        QList<TargetDiagnostic> diagnostics;
+        if (!TargetConfigParser::parseBytes(bytes, nullptr, diagnostics, &object))
+            return TargetDiagnostic::messages(diagnostics).join(QLatin1Char('\n'));
     }
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return QStringLiteral("Cannot create target directory.");
     QLockFile lock(lockPath(activePath()));
@@ -199,7 +181,7 @@ QString TargetFileStore::save(const QString &path, const QByteArray &bytes, cons
         return QStringLiteral("Cannot overwrite a special or oversized target file.");
     if (revision(path) != expected) return QStringLiteral("The target changed outside this editor. Reload it before saving.");
     if (QFileInfo(path).absolutePath() == activePath()) {
-        const auto error = conflict(QJsonDocument::fromJson(bytes).object(), path);
+        const auto error = conflict(object, path);
         if (!error.isEmpty()) return error;
     }
     QTemporaryFile pending(QFileInfo(path).absolutePath() + QStringLiteral("/.target-XXXXXX"));
@@ -228,7 +210,7 @@ QString TargetFileStore::enablePreset(const QString &path) const
 {
     if (absolute(QFileInfo(path).absolutePath()) != bundledPath()) return QStringLiteral("Only packaged presets can be enabled as links.");
     const auto preset = read(path, Kind::Preset);
-    if (!preset.problems.isEmpty()) return preset.problems.join(QLatin1Char('\n'));
+    if (!preset.diagnostics.isEmpty()) return preset.problems().join(QLatin1Char('\n'));
     m_registry.loadTargets();
     QLockFile lock(lockPath(activePath()));
     if (!lock.tryLock(0)) return QStringLiteral("Another manager is changing targets.");
@@ -279,7 +261,7 @@ QString TargetFileStore::restorePreset(const Entry &entry) const
     if (!owned(entry.path) || entry.kind != Kind::Active) return QStringLiteral("Select an active custom target.");
     const QString preset = bundledPath() + QLatin1Char('/') + QFileInfo(entry.path).fileName();
     const auto source = read(preset, Kind::Preset);
-    if (!source.problems.isEmpty()) return QStringLiteral("No valid packaged preset with this filename.");
+    if (!source.diagnostics.isEmpty()) return QStringLiteral("No valid packaged preset with this filename.");
     QLockFile lock(lockPath(activePath()));
     if (!lock.tryLock(0)) return QStringLiteral("Another manager is changing targets.");
     if (revision(entry.path) != entry.revision) return QStringLiteral("The target changed. Reload it first.");

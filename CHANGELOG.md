@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix overlapping target diagnostics, focus the offending field or JSON
+  location, and keep malformed hidden fields repairable. Settings and Share
+  now agree on endpoint validation and duplicate target IDs.
+
 - Add opt-in local upload history with search, bulk link copying, deletion
   link retrieval, per-target exclusions and optional age and count limits.
   Open History from Settings, Share or `plasma-share-uploader-config --history`.

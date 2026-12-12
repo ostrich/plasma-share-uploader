@@ -1,3 +1,4 @@
+#include "targetuploader_utils.h"
 #include "uploadhistory.h"
 #include <QDir>
 #include <QFile>
@@ -19,7 +20,7 @@ QString path()
 bool validLink(const QString& text)
 {
     const QUrl url(text, QUrl::StrictMode);
-    return url.isValid() && !url.host().isEmpty() && (url.scheme() == u"http" || url.scheme() == u"https");
+    return TargetUploaderUtils::isHttpUrl(url);
 }
 
 QByteArray Entry::serialize() const

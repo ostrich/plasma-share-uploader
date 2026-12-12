@@ -210,14 +210,14 @@ void TargetUploader::setConfig(const QJsonObject& config)
 {
     QList<TargetDiagnostic> diagnostics;
     ParsedTargetConfig parsed;
-    const bool valid = TargetConfigParser::parse(config, &parsed, &diagnostics);
+    TargetConfigParser::parse(config, &parsed, &diagnostics);
     setConfig(parsed);
-    m_requestConfigValid = valid;
-    m_responseConfigValid = valid && parsed.response.success.valid;
+    if (!diagnostics.isEmpty()) m_configError = diagnostics.first().detail();
 }
 
 void TargetUploader::setConfig(const ParsedTargetConfig& config)
 {
+    m_configError.clear();
     m_targetConfig = config;
     m_requestConfigValid = config.valid;
     m_responseConfigValid = config.valid && config.response.success.valid;
@@ -229,6 +229,10 @@ QString TargetUploader::displayName() const { return m_targetConfig.core.display
 
 QNetworkReply* TargetUploader::upload(const QString& filePath, QNetworkAccessManager* manager, int timeoutSeconds)
 {
+    if (!m_configError.isEmpty()) {
+        m_lastError = m_configError;
+        return nullptr;
+    }
     m_lastError = QStringLiteral("Could not start upload. Check the configuration and selected file.");
     for (const auto& key : CredentialStore::walletKeys(m_targetConfig.request)) {
         if (m_secrets.value(key).isEmpty()) {
@@ -252,8 +256,7 @@ QNetworkReply* TargetUploader::upload(const QString& filePath, QNetworkAccessMan
     QNetworkRequest requestObj { TargetUploaderUtils::applyQueryParameters(
         m_targetConfig.request.url, m_targetConfig.request.query, fileInfo, m_secrets) };
     const auto endpoint = requestObj.url();
-    if (!endpoint.isValid() || endpoint.host().isEmpty() || endpoint.isRelative()
-        || (endpoint.scheme() != QLatin1StringView("http") && endpoint.scheme() != QLatin1StringView("https"))) {
+    if (!TargetUploaderUtils::isHttpUrl(endpoint)) {
         m_lastError = QStringLiteral("Upload endpoint must be an absolute HTTP or HTTPS URL after substitution.");
         return nullptr;
     }
@@ -420,8 +423,7 @@ UploadResult TargetUploader::parseReply(QNetworkReply* reply) const
     auto validUrl = [](QString& text) {
         text = text.trimmed();
         const QUrl url(text, QUrl::StrictMode);
-        return url.isValid() && !url.host().isEmpty() && !url.isRelative()
-            && (url.scheme() == QLatin1StringView("http") || url.scheme() == QLatin1StringView("https"));
+        return TargetUploaderUtils::isHttpUrl(url);
     };
     result.url = extractConfiguredValue(m_targetConfig.response.success, reply, body, responseText);
     if (result.url.isEmpty() || !validUrl(result.url)) {

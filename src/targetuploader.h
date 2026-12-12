@@ -53,6 +53,7 @@ private:
     ParsedTargetConfig m_targetConfig;
     QMap<QString, QString> m_secrets;
     QString m_lastError;
+    QString m_configError;
     bool m_requestConfigValid = false;
     bool m_responseConfigValid = false;
 };

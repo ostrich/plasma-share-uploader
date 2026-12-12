@@ -150,11 +150,18 @@ list, inherited configuration overlay, migration process, or background daemon.
 
 ## Find and repair validation issues
 
-Open **Details…** and select an issue to open its editor tab and focus the field.
-Issues without a matching form control open the JSON editor. Finish
-incomplete table rows and JSON body edits before changing the body format or editing the full JSON document. The JSON page stays read-only
-until those entries can be represented in the document. To abandon the
-entire draft, use **Reload** and choose **Discard**.
+Choose **Details…**. Each row shows the JSON Pointer and a suggested repair.
+Click a row or use the arrow keys and Enter to focus the relevant field. A
+syntax error opens the JSON editor at the reported location. Issues without
+a matching form control also open JSON. File access and reload notices have
+no field to edit. For large error lists the parser reports the first 200
+issues and tells you when there are more. The list updates as you fix them.
+
+Finish incomplete table rows and JSON body edits before switching body format
+or editing the full JSON document. The JSON page stays read-only while those
+edits cannot be represented in the document. You can still repair invalid
+fields already present in a loaded JSON file, including inactive body fields.
+To abandon the entire draft, use **Reload** and choose **Discard**.
 
 ## Edit a definition
 
@@ -183,7 +190,7 @@ limited `xml_path` syntax. Empty JSON Pointer selects the whole response; `/`
 selects an empty object key. New targets include `schemaVersion: 1`.
 
 The status row below the editor stays one line high. **Needs attention** shows
-the issue count; **Details...** opens the complete, selectable diagnostics.
+the issue count. **Details…** opens the diagnostic list.
 External-file warnings and draft notices use the same row. Long target names and
 paths are shortened visually, with their full text available on hover, so changing
 selection does not move the header, tabs, or action buttons.

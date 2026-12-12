@@ -2,7 +2,6 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QProcess>
-#include <QRegularExpression>
 
 PickerController::PickerController(
     const QList<TargetDefinition>& targets, const QList<TargetDiagnostic>& diagnostics, QObject* parent,
@@ -14,19 +13,8 @@ PickerController::PickerController(
 {
     QMap<QString, QStringList> files;
     for (const auto& diagnostic : diagnostics) {
-        QString message = diagnostic.message.trimmed();
-        message.remove(QRegularExpression(QStringLiteral("^Target '[^']+'\\s+")));
-        auto path = diagnostic.jsonPath;
-        if (path.startsWith(QLatin1Char('/')))
-            path.remove(0, 1);
-        path.replace(QLatin1Char('/'), QLatin1Char('.'));
-        if (!path.isEmpty()) {
-            if (message.startsWith(path + QLatin1Char(' ')))
-                message.remove(0, path.size() + 1);
-            message.prepend(path + QStringLiteral(": "));
-        }
         const auto name = QFileInfo(diagnostic.filePath).fileName();
-        files[name.isEmpty() ? tr("(unknown file)") : name].append(message);
+        files[name.isEmpty() ? tr("(unknown file)") : name].append(diagnostic.detail());
     }
     QStringList lines;
     for (auto it = files.cbegin(); it != files.cend(); ++it) {

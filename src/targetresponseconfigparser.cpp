@@ -6,33 +6,17 @@
 #include <QRegularExpression>
 
 namespace {
-bool appendDiagnostic(
-    QList<TargetDiagnostic>* diagnostics, const QString& jsonPath, const QString& code, const QString& message)
-{
-    if (diagnostics) {
-        diagnostics->append(TargetDiagnostic { TargetDiagnosticSeverity::Error, { }, jsonPath, code, message });
-    }
-    return false;
-}
+using TargetFormat::appendDiagnostic;
 
-QJsonObject objectValue(const QJsonObject& parent, const char* key)
-{
-    const QJsonValue value = parent.value(QLatin1StringView(key));
-    return value.isObject() ? value.toObject() : QJsonObject();
-}
+using TargetUploaderUtils::stringValue;
 
-QString stringValue(const QJsonObject& parent, const char* key)
-{
-    return parent.value(QLatin1StringView(key)).toString();
-}
-
-bool parseExtractor(const QString& targetId, const QJsonValue& value, const QString& path, const QString& jsonPath,
+bool parseExtractor(const QJsonValue& value, const QString& path, const QString& jsonPath,
     bool required, ParsedResponseExtractor* parsed, QList<TargetDiagnostic>* diagnostics)
 {
     if (value.isUndefined()) {
         if (required) {
             return appendDiagnostic(diagnostics, jsonPath, QStringLiteral("%1.missing").arg(path),
-                QStringLiteral("Target '%1' %2 must be an object").arg(targetId, path));
+                QStringLiteral("Use a JSON object."));
         }
         if (parsed) {
             *parsed = { };
@@ -42,7 +26,7 @@ bool parseExtractor(const QString& targetId, const QJsonValue& value, const QStr
 
     if (!value.isObject()) {
         return appendDiagnostic(diagnostics, jsonPath, QStringLiteral("%1.type").arg(path),
-            QStringLiteral("Target '%1' %2 must be an object").arg(targetId, path));
+            QStringLiteral("Use a JSON object."));
     }
 
     const QJsonObject object = value.toObject();
@@ -65,8 +49,7 @@ bool parseExtractor(const QString& targetId, const QJsonValue& value, const QStr
         return appendDiagnostic(diagnostics, QStringLiteral("%1/type").arg(jsonPath),
             QStringLiteral("%1.type.invalid").arg(path),
             QStringLiteral(
-                "Target '%1' %2.type must be text_url, regex, json_pointer, header, redirect_url, or xml_path")
-                .arg(targetId, path));
+                "Choose text_url, regex, json_pointer, header, redirect_url or xml_path."));
     }
 
     bool ok = TargetFormat::removed(object, { "xpath" }, jsonPath, diagnostics);
@@ -78,30 +61,34 @@ bool parseExtractor(const QString& targetId, const QJsonValue& value, const QStr
             || group.toDouble() != group.toInt(-1)))
         ok = TargetFormat::problem(diagnostics, jsonPath + QStringLiteral("/group"),
             QStringLiteral("Must be a non-negative integer up to 2147483647"));
-    local.valid = true;
-    if (local.type == ResponseExtractorType::Regex) {
+    // A wrong type was already reported above. Only validate the contents of strings.
+    const auto checkString = [&object](QStringView key) {
+        const auto value = object.value(key);
+        return value.isUndefined() || value.isString();
+    };
+    if (local.type == ResponseExtractorType::Regex && checkString(u"pattern")) {
         local.pattern = stringValue(object, "pattern");
         local.group = object.value(QStringLiteral("group")).toInt(1);
         if (local.pattern.isEmpty()) {
             ok = appendDiagnostic(diagnostics, QStringLiteral("%1/pattern").arg(jsonPath),
                 QStringLiteral("%1.pattern.empty").arg(path),
-                QStringLiteral("Target '%1' %2.pattern must be a non-empty string").arg(targetId, path));
+                QStringLiteral("Enter a regular expression."));
         }
         if (!local.pattern.isEmpty()) {
             const QRegularExpression regex(local.pattern);
             if (!regex.isValid()) {
                 ok = appendDiagnostic(diagnostics, QStringLiteral("%1/pattern").arg(jsonPath),
                     QStringLiteral("%1.pattern.invalid").arg(path),
-                    QStringLiteral("Target '%1' %2.pattern is invalid: %3").arg(targetId, path, regex.errorString()));
-            } else if (local.group > regex.captureCount()) {
+                    QStringLiteral("Invalid regular expression: %1").arg(regex.errorString()));
+            } else if ((group.isUndefined() || group.toInt(-1) >= 0) && local.group > regex.captureCount()) {
                 ok = appendDiagnostic(diagnostics, QStringLiteral("%1/group").arg(jsonPath),
                     QStringLiteral("%1.group.out_of_range").arg(path),
-                    QStringLiteral("Target '%1' %2.group exceeds the pattern's capture count").arg(targetId, path));
+                    QStringLiteral("Capture group exceeds the number of groups in the pattern."));
             }
         }
     }
 
-    if (local.type == ResponseExtractorType::JsonPointer) {
+    if (local.type == ResponseExtractorType::JsonPointer && checkString(u"pointer")) {
         local.pointer = stringValue(object, "pointer");
         if (!object.value(QStringLiteral("pointer")).isString()
             || !TargetUploaderUtils::isValidJsonPointer(local.pointer))
@@ -109,16 +96,16 @@ bool parseExtractor(const QString& targetId, const QJsonValue& value, const QStr
                 QStringLiteral("Must be an RFC 6901 JSON Pointer; use an empty string for the whole document"));
     }
 
-    if (local.type == ResponseExtractorType::Header) {
+    if (local.type == ResponseExtractorType::Header && checkString(u"name")) {
         local.name = stringValue(object, "name");
-        if (local.name.isEmpty()) {
+        if (!TargetFormat::headerName(local.name)) {
             ok = appendDiagnostic(diagnostics, QStringLiteral("%1/name").arg(jsonPath),
-                QStringLiteral("%1.name.empty").arg(path),
-                QStringLiteral("Target '%1' %2.name must be a non-empty string").arg(targetId, path));
+                QStringLiteral("%1.name.invalid").arg(path),
+                QStringLiteral("Enter a valid HTTP header name."));
         }
     }
 
-    if (local.type == ResponseExtractorType::XmlPath) {
+    if (local.type == ResponseExtractorType::XmlPath && checkString(u"path")) {
         local.path = stringValue(object, "path");
         if (!TargetUploaderUtils::isValidXmlPath(local.path))
             ok = TargetFormat::problem(diagnostics, jsonPath + QStringLiteral("/path"),
@@ -137,26 +124,25 @@ bool parseExtractor(const QString& targetId, const QJsonValue& value, const QStr
 bool TargetResponseConfigParser::parse(
     const QJsonObject& target, ParsedResponseConfig* parsed, QList<TargetDiagnostic>* diagnostics)
 {
-    const QString targetId = target.value(QStringLiteral("id")).toString();
-    const QJsonObject response = objectValue(target, "response");
+    const QJsonObject response = target.value(u"response").toObject();
 
     ParsedResponseConfig local;
     bool ok = true;
     if (!target.value(QStringLiteral("response")).isObject())
-        ok = TargetFormat::problem(diagnostics, QStringLiteral("/response"), QStringLiteral("Must be an object"));
+        return TargetFormat::problem(diagnostics, QStringLiteral("/response"), QStringLiteral("Must be an object"));
     ok = TargetFormat::removed(response, { "type", "pointer", "pattern", "group", "name", "xpath", "path" },
              QStringLiteral("/response"), diagnostics)
         && ok;
-    ok = parseExtractor(targetId, response.value(QStringLiteral("url")), QStringLiteral("response.url"),
+    ok = parseExtractor(response.value(QStringLiteral("url")), QStringLiteral("response.url"),
              QStringLiteral("/response/url"), true, &local.success, diagnostics)
         && ok;
-    ok = parseExtractor(targetId, response.value(QStringLiteral("error")), QStringLiteral("response.error"),
+    ok = parseExtractor(response.value(QStringLiteral("error")), QStringLiteral("response.error"),
              QStringLiteral("/response/error"), false, &local.error, diagnostics)
         && ok;
-    ok = parseExtractor(targetId, response.value(QStringLiteral("thumbnail")), QStringLiteral("response.thumbnail"),
+    ok = parseExtractor(response.value(QStringLiteral("thumbnail")), QStringLiteral("response.thumbnail"),
              QStringLiteral("/response/thumbnail"), false, &local.thumbnail, diagnostics)
         && ok;
-    ok = parseExtractor(targetId, response.value(QStringLiteral("deletion")), QStringLiteral("response.deletion"),
+    ok = parseExtractor(response.value(QStringLiteral("deletion")), QStringLiteral("response.deletion"),
              QStringLiteral("/response/deletion"), false, &local.deletion, diagnostics)
         && ok;
 

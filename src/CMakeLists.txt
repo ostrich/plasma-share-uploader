@@ -8,7 +8,6 @@ set(IMSHARE_CORE_SOURCES
     shareinpututils.cpp
     targetconfigparser.cpp
     targetcoreconfigparser.cpp
-    targetconfigvalidator.cpp
     targetformat.h
     targetdefinition.cpp
     targeticonprovider.cpp

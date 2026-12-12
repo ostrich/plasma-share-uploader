@@ -66,7 +66,7 @@ ColumnLayout {
                     spacing: 4
                     width: ListView.view.width
 
-                    onActiveFocusChanged: if (activeFocus)
+                    onActiveFocusChanged: if (activeFocus && !nameField.activeFocus && !valueField.activeFocus)
                         editFirst()
 
                     TextField {

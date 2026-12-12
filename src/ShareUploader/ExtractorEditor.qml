@@ -74,11 +74,12 @@ ColumnLayout {
             visible: root.kind === "regex"
         }
         SpinBox {
+            objectName: root.path.join(".") + ".group"
             enabled: root.draft.editable && root.draft.hasObject
             editable: true
             from: 0
             live: true
-            to: 100000
+            to: 2147483647
             value: root.extractor && root.extractor.group !== undefined ? root.extractor.group : 1
             visible: root.kind === "regex"
 

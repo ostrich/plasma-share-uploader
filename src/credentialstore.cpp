@@ -1,3 +1,4 @@
+#include "targetuploader_utils.h"
 #include "credentialstore.h"
 
 #include <KWallet>
@@ -143,33 +144,30 @@ QStringList CredentialStore::requestStrings(const ParsedRequestConfig& request)
     return out;
 }
 
+static QStringList references(const QStringList& strings, QStringView kind)
+{
+    QStringList names;
+    for (const auto& text : strings) {
+        auto matches = TargetUploaderUtils::requestPlaceholder().globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            if (match.hasCaptured(kind)) names.append(match.captured(kind));
+        }
+    }
+    names.removeDuplicates();
+    return names;
+}
+
 QStringList CredentialStore::walletKeys(const ParsedRequestConfig& request)
 {
-    QStringList keys;
-    const QRegularExpression pattern(QStringLiteral(R"(\$\{WALLET:([A-Za-z0-9_.-]+)\})"));
-    for (const auto& text : requestStrings(request)) {
-        auto matches = pattern.globalMatch(text);
-        while (matches.hasNext())
-            keys.append(matches.next().captured(1));
-    }
-    keys.removeDuplicates();
-    return keys;
+    return references(requestStrings(request), u"wallet");
 }
 
 QStringList CredentialStore::missingEnvironment(const ParsedRequestConfig& request)
 {
-    QStringList missing;
-    const QRegularExpression pattern(QStringLiteral(R"(\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\})"));
-    for (const auto& text : requestStrings(request)) {
-        auto matches = pattern.globalMatch(text);
-        while (matches.hasNext()) {
-            const auto key = matches.next().captured(1);
-            if (qgetenv(key.toUtf8().constData()).isEmpty())
-                missing.append(key);
-        }
-    }
-    missing.removeDuplicates();
-    return missing;
+    auto names = references(requestStrings(request), u"env");
+    names.removeIf([](const QString& key) { return !qgetenv(key.toUtf8().constData()).isEmpty(); });
+    return names;
 }
 
 bool CredentialStore::sensitiveField(const QString& name)
@@ -183,12 +181,9 @@ bool CredentialStore::sensitiveField(const QString& name)
 QStringList CredentialStore::secretValues(const ParsedRequestConfig& request, const Values& walletValues)
 {
     QStringList values = walletValues.values();
-    const QRegularExpression pattern(QStringLiteral(R"(\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\})"));
-    for (const auto& text : requestStrings(request)) {
-        auto matches = pattern.globalMatch(text);
-        while (matches.hasNext())
-            values.append(QString::fromLocal8Bit(qgetenv(matches.next().captured(1).toUtf8().constData())));
-    }
+    const auto names = references(requestStrings(request), u"env");
+    for (const auto& key : names)
+        values.append(QString::fromLocal8Bit(qgetenv(key.toUtf8().constData())));
     auto addSecret = [&values](const QString& value) {
         values.append(value);
         if (value.startsWith(QLatin1StringView("Bearer "), Qt::CaseInsensitive)

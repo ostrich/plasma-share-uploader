@@ -13,14 +13,15 @@ public:
         QByteArray bytes;
         QByteArray revision;
         QJsonObject object;
-        QStringList problems;
+        QList<TargetDiagnostic> diagnostics;
+        QStringList problems() const { return TargetDiagnostic::messages(diagnostics); }
         bool linked = false;
         enum class PresetStatus { Available, Enabled, Occupied };
         PresetStatus presetStatus = PresetStatus::Available;
         bool editable() const { return kind == Kind::Active || kind == Kind::Disabled; }
     };
     explicit TargetFileStore(QString bundledPath = {}, QString activePath = {});
-    QList<Entry> entries(QStringList *problems = nullptr) const;
+    QList<Entry> entries(QStringList *problems = nullptr, TargetRegistry::ActiveIds* ids = nullptr) const;
     QString activePath() const;
     QString bundledPath() const;
     QString uniqueId(QString base) const;

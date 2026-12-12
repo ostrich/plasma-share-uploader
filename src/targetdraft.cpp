@@ -1,26 +1,36 @@
 #include "targetdraft.h"
 #include "jsonutils.h"
-#include "targetfilestore.h"
 #include <QJsonDocument>
 
-QStringList TargetDraft::problems() const
+const ParsedTargetConfig& TargetDraft::parsed() const
 {
-    if (m_validatedRevision != m_revision) {
-        m_cachedProblems = TargetFileStore::validate(m_bytes);
-        m_validatedRevision = m_revision;
+    if (!m_validated) {
+        m_diagnostics.clear();
+        TargetConfigParser::parse(m_document, &m_config, &m_diagnostics);
+        m_validated = true;
     }
-    QStringList errors;
-    for (auto it = m_errors.cbegin(); it != m_errors.cend(); ++it)
-        errors.append((it.key() == QLatin1StringView("jsonBody") ? QStringLiteral("/request/body/value") : QLatin1Char('/') + it.key())
-                      + QStringLiteral(": ") + it.value());
-    return m_cachedProblems + errors;
+    return m_config;
 }
+
+QList<TargetDiagnostic> TargetDraft::diagnostics() const
+{
+    parsed();
+    auto result = m_diagnostics;
+    for (auto it = m_errors.cbegin(); it != m_errors.cend(); ++it) {
+        const auto path = it.key() == u"jsonBody" ? QStringLiteral("/request/body/value") : QLatin1Char('/') + it.key();
+        result.append({ TargetDiagnosticSeverity::Error, {}, path, QStringLiteral("form.incomplete"), it.value() });
+    }
+    return result;
+}
+
 void TargetDraft::load(const QByteArray& bytes)
 {
     m_bytes = bytes;
-    const auto doc = QJsonDocument::fromJson(bytes);
-    m_hasObject = doc.isObject();
-    m_document = doc.object();
+    m_diagnostics.clear();
+    m_document = TargetConfigParser::decode(bytes, m_diagnostics);
+    m_hasObject = m_diagnostics.isEmpty();
+    m_config = {};
+    m_validated = !m_hasObject;
     m_errors.clear();
     m_bodyDraft = ConfigJson::text(
         ConfigJson::get(m_document, { QStringLiteral("request"), QStringLiteral("body"), QStringLiteral("value") }));
@@ -62,6 +72,7 @@ void TargetDraft::setField(const QStringList& path, const QJsonValue& value)
     if (updated == m_document)
         return;
     m_document = updated;
+    m_validated = false;
     m_bytes = QJsonDocument(m_document).toJson();
     ++m_revision;
     const QStringList bodyPath { QStringLiteral("request"), QStringLiteral("body"), QStringLiteral("value") };

@@ -57,6 +57,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     ComboBox {
+        objectName: root.rulePath.join(".") + ".fileHandling"
         Layout.fillWidth: true
         currentIndex: ["inplace_copy", "output_file"].indexOf(root.selectedRule ? root.selectedRule.fileHandling : "")
         enabled: root.draft.editable && root.draft.hasObject && rules.currentIndex >= 0
@@ -69,6 +70,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     SpinBox {
+        objectName: root.rulePath.join(".") + ".timeoutMs"
         editable: true
         enabled: root.draft.editable && root.draft.hasObject && rules.currentIndex >= 0
         from: 1

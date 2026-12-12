@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QFileInfo>
-#include <QString>
+#include <QStringList>
 
 enum class TargetDiagnosticSeverity
 {
@@ -16,16 +16,30 @@ struct TargetDiagnostic
     QString code;
     QString message;
 
+    int cursor = -1;
+
+    QString detail() const
+    {
+        return jsonPath.isEmpty() ? message : jsonPath + QStringLiteral(": ") + message;
+    }
+
+    static QStringList messages(const QList<TargetDiagnostic>& diagnostics)
+    {
+        QStringList result;
+        for (const auto& d : diagnostics) result.append(d.detail());
+        return result;
+    }
+
     QString displayText() const
     {
         if (filePath.isEmpty()) {
-            return message;
+            return detail();
         }
 
         const QString fileName = QFileInfo(filePath).fileName();
         if (fileName.isEmpty()) {
-            return QStringLiteral("%1: %2").arg(filePath, message);
+            return QStringLiteral("%1: %2").arg(filePath, detail());
         }
-        return QStringLiteral("%1: %2").arg(fileName, message);
+        return QStringLiteral("%1: %2").arg(fileName, detail());
     }
 };

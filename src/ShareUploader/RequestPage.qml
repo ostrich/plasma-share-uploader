@@ -66,16 +66,16 @@ FormPage {
     }
     Label {
         Layout.alignment: Qt.AlignTop
-        text: qsTr("Multipart fields")
+        text: root.bodyType === "multipart" ? qsTr("Multipart fields") : qsTr("Form fields")
         textFormat: Text.PlainText
-        visible: root.bodyType === "multipart"
+        visible: root.bodyType === "multipart" || root.bodyType === "form_urlencoded"
     }
     DraftTable {
         formPage: root
         draft: root.draft
         map: true
         path: ["request", "body", "fields"]
-        visible: root.bodyType === "multipart"
+        visible: root.bodyType === "multipart" || root.bodyType === "form_urlencoded"
     }
     Label {
         text: qsTr("Raw content type")
@@ -87,19 +87,6 @@ FormPage {
         path: ["request", "body", "contentType"]
         placeholderText: "application/octet-stream"
         visible: root.bodyType === "raw"
-    }
-    Label {
-        Layout.alignment: Qt.AlignTop
-        text: qsTr("Form fields")
-        textFormat: Text.PlainText
-        visible: root.bodyType === "form_urlencoded"
-    }
-    DraftTable {
-        formPage: root
-        draft: root.draft
-        map: true
-        path: ["request", "body", "fields"]
-        visible: root.bodyType === "form_urlencoded"
     }
     Label {
         Layout.alignment: Qt.AlignTop

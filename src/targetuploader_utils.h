@@ -7,8 +7,13 @@
 #include <QNetworkRequest>
 #include <QString>
 #include <QUrl>
+#include <QRegularExpression>
 
 namespace TargetUploaderUtils {
+bool isHttpUrl(const QUrl& url);
+const QRegularExpression& requestPlaceholder();
+QString encodeJsonPointerToken(QString token);
+QString decodeJsonPointerToken(QString token);
 QJsonObject objectValue(const QJsonObject& parent, const char* key);
 QString stringValue(const QJsonObject& parent, const char* key);
 QJsonObject fieldMap(const QJsonObject& parent);

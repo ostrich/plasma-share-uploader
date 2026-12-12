@@ -117,19 +117,28 @@ requires neither public upload services nor a real wallet. Public-service behavi
 other Qt versions, and interactive native-Wayland host behavior were not reverified
 by this migration; the live host interaction checks used XWayland on Plasma.
 
-## Validation issue navigation (verified 2026-11-06)
+## Validation issue navigation (verified 2026-12-12)
 
-Starting state: a manager window with an editable target and validation issues.
-Open `targetDiagnostics` (Details), wait for `diagnosticsDialog.opened`, then
-select `diagnosticIssue.<index>`. The dialog closes, `editorTabs.currentIndex`
-selects the relevant page, and the corresponding field receives active focus.
-Unmapped issues open `targetJson`. Reload/discard restores the saved target.
+Tested with the 1.1.0 working tree, Qt 6.12.1, Plasma Wayland at desktop scale
+and KDE offscreen at 125% in light, dark and 14 pt light settings. The
+ManagerWindow tests use isolated targets at 1180 × 860 and 960 × 720.
 
-The regression `test_diagnosticOpensField` verifies the request URL route using
-the live QML controls. Tested offscreen with Qt 6.12, the software rendering
-backend, and the test window's 1180 x 860 layout. This does not establish behavior
-at other display scales or with native desktop dialogs. Navigation and focus
-assertions are distinct from whether the edited target can upload successfully.
+- **Settings → Target diagnostics**. Start with an editable invalid target.
+  After resizing, wait for the window and rendered layout to settle. Activate
+  `targetDiagnostics` and wait for `diagnosticsDialog.opened`. Look up the
+  issue by its path in `manager.issues`. For offscreen rows, position
+  `diagnosticList` at the index and wait for `itemAtIndex(index)` before
+  clicking. Only visible rows have delegates.
+- **Issue → editor**. Click `diagnosticIssue.<index>` or focus the list and
+  press Enter on the selected issue. Wait for the dialog to close, then
+  check `editorTabs.currentIndex` and the control's active focus. A syntax
+  error takes focus to `targetJson` at the reported cursor. Use Reload and
+  Discard to restore the saved target in the test workspace.
+- Repeat with `test_diagnosticLayout`, `test_diagnosticWrappedPath`,
+  `test_diagnosticSyntax`, `test_diagnosticSpecialKey`, `test_diagnosticGroup`,
+  `test_diagnosticPreUpload` and `test_diagnosticHiddenMap` in
+  `tests/qml/tst_ManagerWindow.qml`. These check local repair and navigation.
+  They do not send uploads.
 
 ## Settings navigation verified 2026-12-11
 

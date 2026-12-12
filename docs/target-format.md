@@ -103,7 +103,9 @@ only `POST`. There is no implicit method or body type.
 
 `request.headers` and `request.query` are optional string maps. Map keys must be
 nonempty and values must be strings, including empty strings if needed.
-Header names must be unique ignoring case. Query names
+Request and response header names must be valid HTTP field names. Spaces,
+colons and non-ASCII characters are invalid. Request header names must be
+unique ignoring case. Query names
 and values are percent-encoded and added to the endpoint's existing query.
 
 All body settings live in `request.body`:
@@ -162,7 +164,8 @@ credentials in a URL so values receive correct query encoding.
 
 No general expression language, file-content token, or base64 token is supported.
 Unsupported `${UPPERCASE}` tokens in JSON body values are validation errors.
-Use the documented tokens; unrecognized text elsewhere is not an instruction.
+Malformed references starting with `${ENV:` or `${WALLET:` are rejected in
+substitution locations. Other unrecognized text outside JSON bodies is not an instruction.
 Preprocessing has its own `${FILE}` and `${OUT_FILE}` tokens.
 
 Targets contain credential references, not managed secret values. See the
@@ -304,9 +307,9 @@ in a target can name that file or its published URL; the application does not
 fetch schemas at runtime. `schemaVersion` remains required regardless.
 
 The schema checks structure, known-field types, required settings, and supported
-pointer/XML syntax. The C++ validator additionally checks regular-expression
-compilation/capture groups, credential references, and supported command/JSON
-placeholders. The Test page adds environment and executable checks; runtime adds
+pointer/XML syntax. Settings and Share use the same C++ parser. It also checks
+static URL structure, HTTP field names, regular expressions and capture groups,
+credential references, and supported command and JSON placeholders. The Test page adds environment and executable checks; runtime adds
 resolved endpoint and response URL validation. Schema success alone does not
 prove a service is reachable or credentials are accepted.
 

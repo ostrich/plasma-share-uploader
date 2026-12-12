@@ -1,3 +1,4 @@
+#include "memorycredentials.h"
 #include "uploadhistory.h"
 #include "sharejob.h"
 
@@ -24,6 +25,7 @@ class ShareJobTest final : public QObject {
 
 private slots:
     void globalPreferences();
+    void invalidConfigurationStopsBeforeCredentials();
     void preferencesAffectBatch();
     void cancelledBatchHistory();
     void preferenceTimeout();
@@ -89,6 +91,27 @@ void ShareJobTest::globalPreferences()
     QVERIFY(!error.isEmpty());
     QVERIFY(!invalid.fetchFavicons && !invalid.fetchRemoteIcons);
     QVERIFY(!p.save(snapshot).isEmpty());
+}
+
+void ShareJobTest::invalidConfigurationStopsBeforeCredentials()
+{
+    using namespace Qt::StringLiterals;
+    QTemporaryDir dir;
+    const auto input = writeTempFile(dir, u"input.txt"_s, "body");
+    auto config = rawTarget(QUrl(u"relative"_s));
+    auto request = config.value(u"request").toObject();
+    request.insert(u"headers"_s, QJsonObject{{u"Token"_s, u"${WALLET:never}"_s}});
+    config.insert(u"request"_s, request);
+    MemoryCredentials credentials;
+    ShareJob job(QJsonDocument(config).toJson(), nullptr, &credentials);
+    job.setAutoDelete(false);
+    job.setData({{u"url"_s, QUrl::fromLocalFile(input).toString()}});
+    QSignalSpy finished(&job, &KJob::result);
+    job.start();
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(job.error());
+    QCOMPARE(credentials.reads, 0);
+    QVERIFY(job.errorText().contains(u"/request/url"));
 }
 
 void ShareJobTest::preferencesAffectBatch()

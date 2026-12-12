@@ -95,7 +95,8 @@ void JsonRowsModel::reload()
 {
     if (m_draft) {
         assign(ConfigJson::get(m_draft->document(), m_path));
-        m_draft->setFormError(m_path.join(QLatin1Char('/')), error());
+        // Serialized errors belong to the parser. Only unpublished rows block raw edits.
+        m_draft->setFormError(m_path.join(QLatin1Char('/')), {});
     }
 }
 void JsonRowsModel::assign(const QJsonValue& value)
@@ -213,8 +214,8 @@ int JsonRowsModel::fieldRow(const QString &field) const
     for (int row = 0; row < count(); ++row) {
         const auto original = m_rows.at(row).first;
         const auto name = headers ? original.toCaseFolded() : original;
-        if ((!field.isEmpty() && name == (headers ? field.toCaseFolded() : field)) || (field.isEmpty() && (name.isEmpty() || seen.contains(name)))) return row;
+        if ((!field.isEmpty() && original == field) || (field.isEmpty() && (name.isEmpty() || seen.contains(name)))) return row;
         seen.insert(name);
     }
-    return count() ? 0 : -1;
+    return field.isEmpty() && count() ? 0 : -1;
 }

@@ -35,7 +35,7 @@ bool TargetCoreConfigParser::parse(
     bool ok = true;
     if (!idPattern.match(local.id).hasMatch())
         ok = TargetFormat::problem(diagnostics, QStringLiteral("/id"),
-            QStringLiteral("Invalid target id: '%1'").arg(local.id), QStringLiteral("target.id.invalid"));
+            QStringLiteral("Start with a lowercase letter or digit. Use only lowercase letters, digits, hyphens and underscores."), QStringLiteral("target.id.invalid"));
     for (const auto key : { "displayName", "description", "icon" })
         ok = TargetFormat::string(target, QString::fromLatin1(key), { }, diagnostics) && ok;
     local.displayName = target.value(QStringLiteral("displayName")).toString();
