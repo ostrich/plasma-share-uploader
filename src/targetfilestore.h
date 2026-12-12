@@ -32,7 +32,7 @@ public:
     // Empty expectedRevision requires that the path not exist. Existing links are
     // replaced atomically, never followed for writing.
     QString save(const QString &path, const QByteArray &bytes, const QByteArray &expectedRevision,
-                 bool allowInvalid = false) const;
+                 bool allowInvalid = false, const Entry* movingFrom = nullptr) const;
     QString setEnabled(const Entry &entry, bool enabled) const;
     QString enablePreset(const QString &presetPath) const;
     QString restorePreset(const Entry &entry) const;

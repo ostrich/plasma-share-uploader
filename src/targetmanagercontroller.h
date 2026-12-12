@@ -18,6 +18,7 @@ class TargetManagerController : public QObject {
     Q_PROPERTY(QString selectedPath READ selectedPath NOTIFY changed)
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QString state READ state NOTIFY changed)
+    Q_PROPERTY(bool saving READ saving NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
     Q_PROPERTY(bool hasEntry READ hasEntry NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -39,7 +40,8 @@ public:
     QString selectedPath() const { return m_entry.path; }
     QString title() const;
     QString state() const;
-    bool dirty() const { return m_editState == EditState::Dirty; }
+    bool saving() const { return m_saving; }
+    bool dirty() const { return m_editState == EditState::Dirty || m_change != Change::None || m_credentials.dirty(); }
     bool hasEntry() const { return !m_entry.path.isEmpty(); }
     QString status() const;
     QString diagnosticText() const;
@@ -78,14 +80,15 @@ private:
     void load(const TargetFileStore::Entry& entry);
     void newTarget();
     void duplicate();
-    void toggle();
+    bool saveThen(std::function<void()> next);
+    QString saveFiles(QString& destination);
+    void finishSave(const QString& error, const QString& destination, std::function<void()> next);
     void customize();
     void reviewExport();
     QStringList diagnostics() const;
     TargetFileStore m_store;
     TargetDraft m_draft;
     TargetListModel m_targets;
-    CredentialStore* m_credentialStore;
     CredentialController m_credentials;
     TestController m_test;
     QFileSystemWatcher m_watcher;
@@ -97,6 +100,10 @@ private:
     QByteArray m_export;
     int m_filter = 0;
     // Editing and modal action resolution are independent state machines.
+    enum class Change { None, Toggle, Delete, Restore };
+    Change m_change = Change::None;
+    bool m_saving = false;
+    QString m_saveDestination;
     enum class EditState { Loading, Clean, Dirty };
     enum class PendingAction { None, ResolveDraft, Confirm };
     EditState m_editState = EditState::Clean;

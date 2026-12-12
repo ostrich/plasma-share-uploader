@@ -14,9 +14,8 @@ TargetManagerController::TargetManagerController(
     , m_store(std::move(bundled), std::move(active))
     , m_draft(this)
     , m_targets(this)
-    , m_credentialStore(store ? store : new CredentialStore(this))
-    , m_credentials(&m_draft, m_credentialStore, this)
-    , m_test(&m_draft, m_credentialStore, this)
+    , m_credentials(&m_draft, store ? store : new CredentialStore(this), this)
+    , m_test(&m_draft, m_credentials.draftWallet(), this)
     , m_watcher(this)
 {
     connect(this, &TargetManagerController::changed, this, &TargetManagerController::selectedIndexChanged);
@@ -31,6 +30,7 @@ TargetManagerController::TargetManagerController(
         if (m_editState != EditState::Loading)
             emit changed();
     });
+    connect(&m_credentials, &CredentialController::changed, this, &TargetManagerController::changed);
     connect(&m_test, &TestController::busyChanged, this, &TargetManagerController::changed);
     auto diskChange = [this]() {
         m_diskChanged = hasEntry() && m_entry.revision != TargetFileStore::revision(m_entry.path);
@@ -50,6 +50,10 @@ QString TargetManagerController::title() const
 }
 QString TargetManagerController::state() const
 {
+    if (m_change == Change::Delete) return tr("Will be deleted on Save");
+    if (m_change == Change::Restore) return tr("Will revert to the preset on Save");
+    if (m_change == Change::Toggle)
+        return m_entry.kind == TargetFileStore::Kind::Active ? tr("Will be disabled on Save") : tr("Will be enabled on Save");
     if (hasEntry() && selectedIndex() < 0)
         return m_entry.revision.isEmpty() ? tr("Unsaved disabled draft")
                                          : tr("Outside current filter · %1").arg(TargetListModel::kindName(m_entry));
@@ -87,25 +91,27 @@ QString TargetManagerController::status() const
 QVariantMap TargetManagerController::actions() const
 {
     using Kind = TargetFileStore::Kind;
-    const bool selected = hasEntry() && !m_test.busy();
-    const bool canToggle = hasEntry() && !m_entry.revision.isEmpty()
+    const bool selected = hasEntry() && !m_test.busy() && !m_saving;
+    const bool destructive = m_change == Change::Delete || m_change == Change::Restore;
+    const bool toggling = m_change == Change::Toggle;
+    const bool canToggle = hasEntry()
         && m_entry.presetStatus == TargetFileStore::Entry::PresetStatus::Available;
     const bool isTemplate = m_entry.kind == Kind::Template;
     const bool canCustomize = hasEntry() && (m_entry.kind == Kind::Preset || (m_entry.linked && !m_customizing));
     return { { QStringLiteral("showToggle"), canToggle },
         { QStringLiteral("showCustomize"), canCustomize },
         { QStringLiteral("showDuplicate"), hasEntry() && m_entry.editable() },
-        { QStringLiteral("save"), selected && !m_diskChanged && dirty() && m_entry.editable() },
-        { QStringLiteral("saveText"), m_entry.kind == Kind::Disabled ? tr("Save disabled draft") : tr("Save") },
-        { QStringLiteral("toggle"), selected && canToggle },
+        { QStringLiteral("save"), selected && !m_diskChanged && dirty() && !m_credentials.busy() },
+        { QStringLiteral("saveText"), tr("Save") },
+        { QStringLiteral("toggle"), selected && canToggle && !destructive },
         { QStringLiteral("toggleText"),
-            m_entry.kind == Kind::Active ? tr("Disable") : isTemplate ? tr("Set up copy") : tr("Enable") },
-        { QStringLiteral("customize"), selected && canCustomize },
+            toggling ? tr("Undo") : m_entry.kind == Kind::Active ? tr("Disable") : isTemplate ? tr("Set up copy") : tr("Enable") },
+        { QStringLiteral("customize"), selected && canCustomize && !destructive && !toggling },
         { QStringLiteral("customizeText"), m_entry.editable() ? tr("Customize") : tr("Set up copy") },
-        { QStringLiteral("duplicate"), selected }, { QStringLiteral("export"), selected },
-        { QStringLiteral("delete"), selected && m_entry.editable() && !m_entry.revision.isEmpty() },
+        { QStringLiteral("duplicate"), selected && !destructive }, { QStringLiteral("export"), selected },
+        { QStringLiteral("delete"), selected && !destructive && m_entry.editable() && !m_entry.revision.isEmpty() },
         { QStringLiteral("restore"),
-            selected && m_entry.kind == Kind::Active && !m_entry.linked
+            selected && !destructive && m_entry.kind == Kind::Active && !m_entry.linked
                 && QFileInfo::exists(m_store.bundledPath() + QLatin1Char('/') + QFileInfo(m_entry.path).fileName()) },
         { QStringLiteral("open"), selected && m_entry.editable() && !m_entry.linked && !m_entry.revision.isEmpty() } };
 }
@@ -176,6 +182,7 @@ void TargetManagerController::load(const TargetFileStore::Entry& entry)
 {
     cancelExport();
     m_editState = EditState::Loading;
+    m_change = Change::None;
     const bool switchTarget = entry.path != m_entry.path || entry.revision.isEmpty()
         || (entry.revision != m_entry.revision && entry.bytes != m_draft.bytes());
     m_entry = entry;
@@ -228,8 +235,8 @@ void TargetManagerController::resolveDraft(const QString& choice)
     if (choice == QLatin1StringView("cancel"))
         return;
     if (choice == QLatin1StringView("save")) {
-        if (!save())
-            return;
+        saveThen(std::move(next));
+        return;
     } else if (choice == QLatin1StringView("discard"))
         load(m_entry);
     else
@@ -247,33 +254,117 @@ void TargetManagerController::confirm(bool accepted)
 }
 bool TargetManagerController::save()
 {
-    if (m_test.busy()) {
-        emit error(tr("Cancel the running test before saving."));
+    return saveThen({});
+}
+
+bool TargetManagerController::saveThen(std::function<void()> next)
+{
+    if (m_saving || m_pendingAction != PendingAction::None || !hasEntry()) return false;
+    if (m_test.busy() || m_credentials.busy()) {
+        emit error(tr("Wait for the test or credential check to finish before saving."));
         return false;
     }
-    if (!hasEntry() || !m_entry.editable() || !m_draft.editable())
-        return false;
-    const auto problems = m_draft.problems();
-    if ((m_entry.kind == TargetFileStore::Kind::Active && !problems.isEmpty()) || m_draft.hasFormErrors()) {
-        emit error(problems.join(QLatin1Char('\n')));
+    if (m_diskChanged || TargetFileStore::revision(m_entry.path) != m_entry.revision) {
+        emit error(tr("The target changed outside this editor. Reload it before saving."));
         return false;
     }
-    const auto result = m_store.save(
-        m_entry.path, m_draft.bytes(), m_entry.revision, m_entry.kind == TargetFileStore::Kind::Disabled);
-    if (!result.isEmpty()) {
-        emit error(result);
+    if (m_credentials.inputPending()) {
+        emit m_credentials.prepareSave();
+        if (m_credentials.busy()) {
+            m_saving = true;
+            emit changed();
+            connect(&m_credentials, &CredentialController::linkFinished, this, [this, next](bool ok) {
+                m_saving = false;
+                emit changed();
+                if (ok) saveThen(next);
+                else {
+                    emit showTab(2);
+                    emit error(m_credentials.message());
+                }
+            }, Qt::SingleShotConnection);
+            return true;
+        }
+        if (m_credentials.inputPending()) {
+            emit showTab(2);
+            emit error(m_credentials.message().isEmpty() ? tr("Finish the credential entry before saving.") : m_credentials.message());
+            return false;
+        }
+    }
+    const bool active = (m_entry.kind == TargetFileStore::Kind::Active) != (m_change == Change::Toggle);
+    if (m_editState == EditState::Dirty && ((active && !m_draft.problems().isEmpty()) || m_draft.hasFormErrors())) {
+        emit error(m_draft.problems().join(QLatin1Char('\n')));
         return false;
     }
-    const auto path = m_entry.path;
-    m_editState = EditState::Clean;
-    refresh(path);
-    m_message = tr("Target saved.");
-    emit changed();
+    if (!m_credentials.dirty()) {
+        QString destination;
+        const auto result = saveFiles(destination);
+        finishSave(result, destination, std::move(next));
+        return result.isEmpty();
+    }
+    // All Save entry points use the same confirmation and completion path.
+    // Keep the current target alive until KWallet and the file operation finish.
+    const auto revision = m_draft.revision();
+    m_pendingAction = PendingAction::Confirm;
+    m_continuation = [this, revision, next = std::move(next)]() {
+        m_saving = true;
+        emit changed();
+        m_credentials.saveChanges([this, revision]() {
+            if (m_draft.revision() != revision) return tr("The draft changed during Save. Try again.");
+            return saveFiles(m_saveDestination);
+        }, [this, next](const QString& error) {
+            finishSave(error, m_saveDestination, next);
+        });
+    };
+    emit confirmationRequested(tr("Save credential changes?"),
+        tr("These changes affect every target using the same wallet names.\n\n%1").arg(m_credentials.pendingSummary()));
     return true;
 }
+
+QString TargetManagerController::saveFiles(QString& destination)
+{
+    using Kind = TargetFileStore::Kind;
+    destination = m_entry.path;
+    if (m_change == Change::Delete) {
+        destination.clear();
+        return m_store.remove(m_entry);
+    }
+    if (m_change == Change::Restore) return m_store.restorePreset(m_entry);
+    if (m_change == Change::Toggle) {
+        const bool disabling = m_entry.kind == Kind::Active;
+        destination = m_store.activePath() + (disabling ? QStringLiteral("/disabled/") : QStringLiteral("/"))
+            + QFileInfo(m_entry.path).fileName();
+        if (m_entry.kind == Kind::Preset) return m_store.enablePreset(m_entry.path);
+        if (m_editState == EditState::Dirty)
+            return m_store.save(destination, m_draft.bytes(), {}, disabling,
+                m_entry.revision.isEmpty() ? nullptr : &m_entry);
+        const auto link = QFileInfo(m_entry.path).symLinkTarget();
+        if (disabling && m_entry.linked && QFileInfo(link).absolutePath() == m_store.bundledPath())
+            destination = link;
+        return m_store.setEnabled(m_entry, !disabling);
+    }
+    if (m_editState != EditState::Dirty)
+        return TargetFileStore::revision(m_entry.path) == m_entry.revision ? QString() : tr("Target changed on disk.");
+    if (!m_entry.editable() || !m_draft.editable()) return tr("This target is read-only.");
+    return m_store.save(m_entry.path, m_draft.bytes(), m_entry.revision, m_entry.kind == Kind::Disabled);
+}
+
+void TargetManagerController::finishSave(const QString& errorText, const QString& destination, std::function<void()> next)
+{
+    m_saving = false;
+    if (!errorText.isEmpty()) {
+        emit changed();
+        emit error(errorText);
+        return;
+    }
+    refresh(destination);
+    m_message = tr("Changes saved.");
+    emit changed();
+    if (next) next();
+}
+
 void TargetManagerController::request(const QString& action, const QString& argument)
 {
-    if (m_pendingAction != PendingAction::None || m_exportPhase != ExportPhase::Idle)
+    if (m_saving || m_pendingAction != PendingAction::None || m_exportPhase != ExportPhase::Idle)
         return;
     if (action == QLatin1StringView("select")) {
         if (argument == m_entry.path)
@@ -290,7 +381,11 @@ void TargetManagerController::request(const QString& action, const QString& argu
         });
     } else if (action == QLatin1StringView("close"))
         guard([this]() { emit closeReady(); });
-    else if (action == QLatin1StringView("reload"))
+    else if (action == QLatin1StringView("discard") && dirty() && !m_test.busy()) {
+        m_pendingAction = PendingAction::Confirm;
+        m_continuation = [this]() { refresh(m_entry.path); };
+        emit confirmationRequested(tr("Discard changes?"), tr("Discard all unsaved target and credential changes?"));
+    } else if (action == QLatin1StringView("reload"))
         guard([this]() { refresh(m_entry.path); });
     else if (action == QLatin1StringView("new"))
         guard([this]() { newTarget(); });
@@ -316,30 +411,33 @@ void TargetManagerController::request(const QString& action, const QString& argu
         customize();
     else if (action == QLatin1StringView("duplicate"))
         guard([this]() { duplicate(); });
-    else if (action == QLatin1StringView("toggle"))
-        guard([this]() { toggle(); });
+    else if (action == QLatin1StringView("toggle")) {
+        if (m_entry.kind == TargetFileStore::Kind::Template)
+            guard([this]() { duplicate(); });
+        else {
+            m_change = m_change == Change::Toggle ? Change::None : Change::Toggle;
+            emit changed();
+        }
+    }
     else if (action == QLatin1StringView("open"))
         QDesktopServices::openUrl(QUrl::fromLocalFile(m_entry.path));
     else if (action == QLatin1StringView("export"))
         reviewExport();
     else if (action == QLatin1StringView("delete") || action == QLatin1StringView("restore"))
         guard([this, action]() {
-            const auto entry = m_entry;
+            if (!actions().value(action).toBool()) return;
             m_pendingAction = PendingAction::Confirm;
-            m_continuation = [this, entry, action]() {
-                const auto result
-                    = action == QLatin1StringView("delete") ? m_store.remove(entry) : m_store.restorePreset(entry);
-                if (!result.isEmpty())
-                    emit error(result);
-                else
-                    refresh(action == QLatin1StringView("restore") ? entry.path : QString { });
+            m_continuation = [this, action]() {
+                m_change = action == QLatin1StringView("delete") ? Change::Delete : Change::Restore;
+                m_draft.setEditable(false);
+                emit changed();
             };
             emit confirmationRequested(
                 action == QLatin1StringView("delete") ? tr("Delete target") : tr("Restore packaged preset"),
-                action == QLatin1StringView("delete") ? tr("Delete this target entry? Use Disable to retain a custom "
+                action == QLatin1StringView("delete") ? tr("Delete this target entry on Save? Use Disable to retain a custom "
                                                            "target. Stored credentials are retained.")
                                                       : tr("Replace this custom definition with a link to the packaged "
-                                                           "preset? Its custom settings will be discarded."));
+                                                           "preset on Save? Its custom settings will be discarded."));
         });
 }
 void TargetManagerController::newTarget()
@@ -402,34 +500,9 @@ void TargetManagerController::customize()
         = tr("Save will replace this link with an independent custom copy. The packaged file will stay untouched.");
     emit changed();
 }
-void TargetManagerController::toggle()
-{
-    QString result;
-    const auto link = QFileInfo(m_entry.path).symLinkTarget();
-    if (m_entry.kind == TargetFileStore::Kind::Preset)
-        result = m_store.enablePreset(m_entry.path);
-    else if (m_entry.kind == TargetFileStore::Kind::Template) {
-        duplicate();
-        return;
-    } else
-        result = m_store.setEnabled(m_entry, m_entry.kind != TargetFileStore::Kind::Active);
-    if (!result.isEmpty())
-        emit error(result);
-    else {
-        const bool disabling = m_entry.kind == TargetFileStore::Kind::Active;
-        const auto name = TargetListModel::displayName(m_entry.object, m_entry.path);
-        const auto file = QFileInfo(m_entry.path).fileName();
-        auto destination = m_store.activePath() + (disabling ? QStringLiteral("/disabled/") : QStringLiteral("/")) + file;
-        if (disabling && m_entry.linked && QFileInfo(link).absolutePath() == m_store.bundledPath())
-            destination = link;
-        refresh(destination);
-        m_message = disabling ? tr("Disabled %1.").arg(name) : tr("Enabled %1.").arg(name);
-        emit changed();
-    }
-}
 void TargetManagerController::importFile(const QUrl& url)
 {
-    if (!url.isLocalFile() || m_test.busy())
+    if (!url.isLocalFile() || m_saving || m_test.busy())
         return;
     const auto path = url.toLocalFile();
     TargetFileStore::Entry entry;

@@ -57,7 +57,7 @@ QStringList bindingPath(const QJsonObject& document, int mode, int location, con
 CredentialController::CredentialController(TargetDraft* draft, CredentialStore* store, QObject* parent)
     : QObject(parent)
     , m_draft(draft)
-    , m_store(store)
+    , m_wallet(store)
 {
     connect(draft, &TargetDraft::documentChanged, this, [this]() {
         m_message.clear();
@@ -131,6 +131,10 @@ void CredentialController::refreshBindings()
         scan(scan, body.value(QStringLiteral("fields")).toObject(), base + QStringList { QStringLiteral("body"), QStringLiteral("fields") },
             type == QLatin1StringView("multipart") ? Multipart : Form);
     if (bindings != m_bindings) {
+        // A removed or renamed placeholder must not leave an orphan write.
+        QSet<QString> referenced;
+        for (const auto& binding : bindings) referenced.insert(binding.key);
+        m_wallet.changes.removeIf([&](auto it) { return !it.value().isEmpty() && !referenced.contains(it.key()); });
         m_bindings = std::move(bindings);
         emit bindingsChanged();
     }
@@ -232,6 +236,8 @@ void CredentialController::reset()
     m_operation = Operation::Idle;
     if (m_context) m_context->deleteLater();
     m_context.clear();
+    m_wallet.changes.clear();
+    m_inputPending = false;
     m_message.clear();
     emit resetRequested();
     emit changed();
@@ -255,7 +261,7 @@ void CredentialController::check()
     const auto revision = m_draft->revision();
     const auto generation = begin(Operation::Checking);
     if (!current(generation)) return;
-    m_store->read(CredentialStore::walletKeys(parsed.request), m_context,
+    m_wallet.read(CredentialStore::walletKeys(parsed.request), m_context,
         [this, revision, generation](CredentialStore::Values, const QString& error) {
             if (!finish(generation)) return;
             if (current(generation))
@@ -307,51 +313,100 @@ void CredentialController::apply(const QStringList& path, const QString& referen
     QString value = secret;
     if (mode == Basic)
         value = QString::fromLatin1((username + QLatin1Char(':') + secret).toUtf8().toBase64());
-    const bool walletOnly = m_draft->stringValue(path) == reference;
+    if (saveSecret) {
+        m_wallet.changes.insert(key, value);
+        if (m_draft->stringValue(path) != reference)
+            m_draft->setField(path, reference);
+        m_inputPending = false;
+        emit clearSecret();
+        m_message.clear();
+        emit changed();
+        return;
+    }
     const auto revision = m_draft->revision();
     const auto generation = begin(Operation::Binding);
     if (!current(generation)) return;
-    auto apply = [this, revision, generation, path, reference, saveSecret, walletOnly](const QString& error) {
+    m_wallet.read({ key }, m_context, [this, revision, generation, path, reference](CredentialStore::Values, const QString& error) {
         if (!finish(generation)) return;
-        if (!error.isEmpty()) {
+        const bool ok = error.isEmpty() && revision == m_draft->revision();
+        if (!error.isEmpty())
             m_message = error;
-            emit changed();
-            return;
-        }
-        emit clearSecret();
-        if (!current(generation)) return;
-        if (walletOnly)
-            m_message = saveSecret ? tr("Secret stored in KWallet. The request was left unchanged.")
-                                   : tr("This credential is available in KWallet.");
         else if (revision != m_draft->revision())
-            m_message = tr(
-                "Credential ready, but the draft changed. Use existing credential to bind it to the intended target.");
+            m_message = tr("The draft changed. Select the intended field again.");
         else {
             m_draft->setField(path, reference);
-            if (!current(generation)) return;
-            m_message = saveSecret ? tr("Secret stored in KWallet. ") : QString();
-            m_message += tr("Save the target to apply the new reference.");
+            m_inputPending = false;
+            m_message = tr("Reference added to the draft.");
         }
         emit changed();
-    };
-    if (saveSecret)
-        m_store->write(key, value, m_context, apply);
-    else
-        m_store->read({ key }, m_context, [apply](CredentialStore::Values, const QString& error) { apply(error); });
+        emit linkFinished(ok);
+    });
 }
+
+void CredentialController::setInputPending(bool pending)
+{
+    if (m_inputPending == pending) return;
+    m_inputPending = pending;
+    emit changed();
+}
+
 void CredentialController::remove(const QString& key)
 {
-    if (busy() || !m_draft->editable() || !CredentialStore::validKey(key))
+    if (!writable() || !CredentialStore::validKey(key)) return;
+    m_wallet.changes.insert(key, QString());
+    m_message.clear();
+    emit changed();
+}
+
+void CredentialController::undoChanges()
+{
+    if (busy()) return;
+    m_wallet.changes.clear();
+    m_message.clear();
+    emit changed();
+}
+
+QString CredentialController::pendingSummary() const
+{
+    QStringList lines;
+    for (auto it = m_wallet.changes.cbegin(); it != m_wallet.changes.cend(); ++it)
+        lines << (it.value().isEmpty() ? tr("Forget %1") : tr("Set secret for %1")).arg(it.key());
+    return lines.join(QLatin1Char('\n'));
+}
+
+void DraftWallet::read(const QStringList& keys, QObject* context, ReadCallback callback)
+{
+    // Checks and test uploads use the draft, without publishing it to KWallet.
+    Values staged;
+    QStringList remaining;
+    for (const auto& key : keys) {
+        if (!changes.contains(key)) remaining.append(key);
+        else if (changes.value(key).isEmpty()) {
+            callback({}, tr("Credential '%1' is marked for deletion.").arg(key));
+            return;
+        } else staged.insert(key, changes.value(key));
+    }
+    if (remaining.isEmpty() && !staged.isEmpty()) {
+        callback(staged, {});
         return;
-    const auto generation = begin(Operation::Removing);
-    if (!current(generation)) return;
-    m_store->remove(key, m_context, [this, generation](const QString& error) {
+    }
+    store->read(remaining, context, [staged, callback](Values values, const QString& error) {
+        values.insert(staged);
+        callback(values, error);
+    });
+}
+
+void CredentialController::saveChanges(CredentialStore::SaveFile saveFile, CredentialStore::WriteCallback done)
+{
+    const auto generation = begin(Operation::Saving);
+    m_wallet.store->commit(m_wallet.changes, m_context, std::move(saveFile), [this, generation, done](const QString& error) {
         if (!finish(generation)) return;
-        if (current(generation))
-            m_message = error.isEmpty() ? tr("Credential deleted. References in targets are retained.") : error;
+        if (error.isEmpty()) m_wallet.changes.clear();
+        done(error);
         emit changed();
     });
 }
+
 quint64 CredentialController::begin(Operation operation)
 {
     const auto generation = ++m_generation;

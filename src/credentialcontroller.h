@@ -3,16 +3,33 @@
 #include "targetdraft.h"
 #include <QPointer>
 
+class DraftWallet final : public CredentialStore {
+public:
+    explicit DraftWallet(CredentialStore* backend) : store(backend) {}
+    void read(const QStringList& keys, QObject* context, ReadCallback callback) override;
+    CredentialStore* const store;
+    Values changes;
+};
+
 class CredentialController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Owned by the target manager")
+    Q_PROPERTY(bool inputPending READ inputPending WRITE setInputPending NOTIFY changed)
+    Q_PROPERTY(QString pendingSummary READ pendingSummary NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QVariantList bindings READ bindings NOTIFY bindingsChanged)
     Q_PROPERTY(QString suggestedKey READ suggestedKey NOTIFY changed)
 public:
     CredentialController(TargetDraft* draft, CredentialStore* store, QObject* parent = nullptr);
+    bool inputPending() const { return m_inputPending; }
+    void setInputPending(bool pending);
+    bool dirty() const { return m_inputPending || !m_wallet.changes.isEmpty(); }
+    QString pendingSummary() const;
+    CredentialStore* draftWallet() { return &m_wallet; }
+    void saveChanges(CredentialStore::SaveFile saveFile, CredentialStore::WriteCallback done);
+    Q_INVOKABLE void undoChanges();
     bool busy() const { return m_operation != Operation::Idle; }
     QString message() const { return m_message; }
     QVariantList bindings() const;
@@ -30,6 +47,8 @@ signals:
     void bindingsChanged();
     void resetRequested();
     void clearSecret();
+    void prepareSave();
+    void linkFinished(bool success);
 
 private:
     struct Binding {
@@ -47,9 +66,10 @@ private:
     void apply(const QStringList& path, const QString& reference, int mode, const QString& key,
         const QString& secret, const QString& username, bool saveSecret);
     TargetDraft* m_draft;
-    CredentialStore* m_store;
+    DraftWallet m_wallet;
     QString m_message;
-    enum class Operation { Idle, Checking, Binding, Removing };
+    bool m_inputPending = false;
+    enum class Operation { Idle, Checking, Binding, Saving };
     Operation m_operation = Operation::Idle;
     QPointer<QObject> m_context;
     quint64 begin(Operation operation);

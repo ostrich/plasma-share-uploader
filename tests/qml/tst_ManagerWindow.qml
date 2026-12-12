@@ -83,6 +83,11 @@ Item {
             compare(manager.search, "");
             compare(manager.selectedIndex, 0);
             manager.request("toggle");
+            verify(manager.dirty);
+            waitForRendering(win.contentItem);
+            verify(item("saveTarget").enabled);
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
             verify(!manager.draft.editable);
             tab(4);
             let view = item("preRules");
@@ -121,13 +126,19 @@ Item {
             const button = item("storeSecret");
             verify(button.enabled && button.visible);
             mouseClick(button);
-            const dialog = item("confirmStore");
-            tryCompare(dialog, "opened", true);
-            mouseClick(dialog.standardButton(Dialog.Save));
-            tryCompare(dialog, "visible", false);
+            verify(Fixture.manager.dirty);
+            verify(Fixture.manager.credentials.pendingSummary.length > 0);
             tryCompare(Fixture.manager.credentials, "busy", false);
             tryCompare(item("credentialSecret"), "text", "");
             verify(!Fixture.manager.draft.rawText.includes("test-only"));
+        }
+        function saveWithWallet() {
+            mouseClick(item("saveTarget"));
+            const dialog = item("confirmChanges");
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.Yes));
+            tryCompare(dialog, "visible", false);
+            tryCompare(Fixture.manager, "dirty", false);
         }
         function test_pastedBearerAndRequestEdits() {
             const m = Fixture.manager;
@@ -142,7 +153,7 @@ Item {
             edit("credentialKey", "racebin-file.api");
             storeDummy();
             compare(m.draft.stringValue(path), "Bearer ${WALLET:racebin-file.api}");
-            verify(m.save());
+            saveWithWallet();
             compare(JSON.parse(Fixture.saved("a-valid.json")).request.headers.Authorization,
                     "Bearer ${WALLET:racebin-file.api}");
             tab(1);
@@ -156,6 +167,30 @@ Item {
             compare(item("credentialMode").currentIndex, 1);
             compare(item("credentialKey").text, "racebin.api");
             compare(item("credentialSecret").text, "");
+        }
+        function test_credentialRotation() {
+            const m = Fixture.manager;
+            m.draft.setValue(["request", "headers"], { "X-API-Key": "${WALLET:service}" });
+            verify(m.save());
+            tab(2);
+            const original = m.draft.rawText;
+            compare(item("credentialKey").text, "service");
+            verify(item("credentialBinding").currentText.includes("X-API-Key"));
+            storeDummy();
+            compare(m.draft.rawText, original);
+            verify(m.dirty);
+            saveWithWallet();
+            edit("credentialKey", "other");
+            storeDummy();
+            compare(m.draft.document.request.headers["X-API-Key"], "${WALLET:other}");
+            verify(!m.draft.document.request.headers.Authorization);
+            saveWithWallet();
+            edit("credentialKey", "service");
+            verify(item("saveTarget").enabled);
+            mouseClick(item("saveTarget"));
+            tryCompare(m, "dirty", false);
+            compare(m.draft.document.request.headers["X-API-Key"], "${WALLET:service}");
+            compare(JSON.parse(Fixture.saved("a-valid.json")).request.headers["X-API-Key"], "${WALLET:service}");
         }
         function test_bindingSelectionAndLayout() {
             const m = Fixture.manager;
@@ -173,6 +208,10 @@ Item {
             compare(item("credentialMode").currentIndex, 1);
             verify(Fixture.screenshot(win, "credentials-bearer"));
             edit("credentialSecret", "dont-carry-me");
+            verify(!item("credentialBinding").enabled);
+            verify(!item("uploadTestFile").enabled);
+            item("clearCredentialInput").click();
+            verify(item("credentialBinding").enabled);
             item("credentialBinding").forceActiveFocus();
             keyClick(Qt.Key_Down);
             compare(item("credentialSecret").text, "");
@@ -199,7 +238,7 @@ Item {
             edit("credentialKey", "laptop");
             storeDummy();
             compare(m.draft.stringValue(path), "Bearer ${WALLET:laptop}");
-            verify(m.save());
+            saveWithWallet();
             compare(m.draft.stringValue(path), "Bearer ${WALLET:laptop}");
         }
         function test_createAnotherBinding() {
@@ -223,6 +262,50 @@ Item {
             compare(item("credentialMode").currentIndex, 1);
             compare(item("credentialKey").text, "raw.api");
             verify(!m.draft.document.request.headers["X-Client"]);
+        }
+        function test_enableUnsavedImport() {
+            const m = Fixture.manager;
+            m.importFile("file://" + Fixture.path("a-valid.json"));
+            const name = m.selectedPath.split("/").pop();
+            verify(m.selectedPath.includes("/disabled/"));
+            verify(item("toggleTarget").enabled);
+            m.request("toggle");
+            compare(Fixture.saved(name), "");
+            m.request("save");
+            tryCompare(m, "dirty", false);
+            compare(m.selectedPath, Fixture.path(name));
+            verify(Fixture.saved(name).length > 0);
+        }
+        function test_saveAndDiscard() {
+            const m = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            const original = Fixture.saved("a-valid.json");
+            mouseClick(item("toggleTarget"));
+            verify(m.dirty && item("saveTarget").enabled);
+            compare(Fixture.saved("a-valid.json"), original);
+            mouseClick(item("toggleTarget"));
+            verify(!m.dirty);
+            tab(2);
+            edit("credentialSecret", "dummy-only");
+            verify(item("saveTarget").enabled);
+            mouseClick(item("saveTarget"));
+            const dialog = item("confirmChanges");
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.No));
+            tryCompare(dialog, "visible", false);
+            verify(m.dirty);
+            compare(Fixture.saved("a-valid.json"), original);
+            verify(Fixture.screenshot(win, "credentials-pending"));
+            const discard = item("discardTarget");
+            verify(discard.mapToItem(item("saveTarget"), discard.width, 0).x <= 0);
+            mouseClick(discard);
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.Yes));
+            tryCompare(m, "dirty", false);
+            compare(m.credentials.pendingSummary, "");
+            compare(Fixture.saved("a-valid.json"), original);
         }
         function test_customCredentialLayout() {
             const m = Fixture.manager;
@@ -296,13 +379,21 @@ Item {
             manager.draft.setValue(["id"], "renamed");
             compare(item("credentialKey").text, "separate.api");
             edit("credentialSecret", "temporary");
-            mouseClick(item("storeSecret"));
-            const dialog = item("confirmStore");
+            keyClick(Qt.Key_S, Qt.ControlModifier);
+            const dialog = item("confirmChanges");
             tryCompare(dialog, "opened", true);
-            mouseClick(dialog.standardButton(Dialog.Cancel));
+            const content = dialog.contentItem;
+            verify(content.height > 0);
+            verify(content.mapToItem(dialog.footer, 0, content.height).y <= 1, "Confirmation text overlaps buttons");
+            verify(Fixture.screenshot(win, "credentials-confirm"));
+            mouseClick(dialog.standardButton(Dialog.No));
             tryCompare(dialog, "visible", false);
             verify(!manager.credentials.busy);
-            verify(!manager.draft.rawText.includes("separate.api"));
+            verify(manager.dirty);
+            verify(!manager.draft.rawText.includes("temporary"));
+            verify(manager.credentials.pendingSummary.includes("separate.api"));
+            saveWithWallet();
+            verify(!manager.credentials.pendingSummary.length);
         }
         function test_exportManyFields() {
             win.width = 960;
@@ -379,10 +470,15 @@ Item {
         function test_credentialInputClearsOnSelection() {
             tab(2);
             edit("credentialSecret", "transient-test-secret");
-            verify(!Fixture.manager.dirty);
+            verify(Fixture.manager.dirty);
+            verify(item("saveTarget").enabled);
             verify(!Fixture.manager.draft.rawText.includes("transient-test-secret"));
             Fixture.manager.request("select", Fixture.path("b-fields.json"));
+            const discard = item("discardDialog");
+            tryCompare(discard, "opened", true);
+            mouseClick(discard.standardButton(Dialog.Discard));
             tryCompare(item("credentialSecret"), "text", "");
+            verify(!Fixture.manager.dirty);
         }
         function test_editAcceptedTypesAndExtensions() {
             mouseClick(item("accept.mimeTypes.add"));

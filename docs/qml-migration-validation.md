@@ -140,7 +140,8 @@ disposable files. Recreate the fixture to reset the selection and files.
 Do not use real targets or wallet secrets for these tests.
 
 - **Linked preset → command arguments.** Choose Add Target → Enable a preset,
-  select an available preset and enable it. Wait for the linked target to be
+  select an available preset, choose Enable and wait for the layout to render.
+  Click Save and wait for the linked target to be
   selected. Open Before Upload (`editorTabs` index 4). Scroll over the form
   margin outside the nested lists until `preCommands` and the argument rows
   are visible. The fixture uses the first rule and command from Catbox.
@@ -177,3 +178,38 @@ without uploading. Selecting a target starts an upload.
 The inspection used Qt 6.12.1 on Plasma Wayland at 125% with a 480 × 520
 logical pixel window. To exercise a cold cache, start a separate test process
 with an empty temporary `XDG_CACHE_HOME`. Keep the normal cache intact.
+
+### Credentials after copying a target
+
+Verified 2026-12-12 on 68d550c with the credential changes, Qt 6.12.1,
+Plasma Wayland and offscreen KDE at 125% scale (including 14 pt text).
+Use the ManagerWindow Quick Test fixture with temporary files and its in-memory
+wallet. The compact layout checks use a 960 × 720 window and a 280 px sidebar.
+
+- **JSON → Credentials**. Start with the editable fixture target. In JSON,
+  set a header to `Bearer ${WALLET:example.api}`. Open Credentials and wait
+  for `credentialKey` to show the name. Check `credentialMode` for Bearer.
+  Edit the header in Request and return to Credentials to check synchronization.
+- **Credentials → Save**. Enter a dummy secret and activate `saveTarget`
+  or press Ctrl+S. Wait for `confirmChanges.opened`. No keeps the staged
+  changes. Yes commits to the test wallet. Wait for both `saving` and `dirty`
+  to clear, then check saved data separately. Use **Add to draft** to stage
+  more than one secret before saving.
+- **Pending changes → Discard**. Activate `discardTarget`, confirm Yes and
+  wait for the pending summary and dirty flag to clear. With a pending
+  Enable or Disable, the same toggle becomes Undo until Save.
+- **Multiple fields → one field**. With several references, focus
+  `credentialBinding` and use Down from the initial prompt to select a field.
+  Check the displayed wallet name before entering anything. The final option
+  opens the new binding form. Restart the fixture to restore the initial state.
+
+See `test_importedBearerKeepsScheme`, `test_pastedBearerAndRequestEdits`,
+`test_bindingSelectionAndLayout`, `test_saveAndDiscard` and `test_credentialConfirmation` in
+`tests/qml/tst_ManagerWindow.qml`. Never use real secrets in screenshots.
+
+On 2026-12-12 the Wayland fixture also verified **Import → Enable → Save**
+with a temporary definition. Wait for the unsaved disabled state, choose
+Enable and verify that the title still shows an asterisk. Save and wait for
+the active path. See `test_enableUnsavedImport`. For a wallet name change
+without a new secret, `test_credentialRotation` checks that Save becomes
+available after a single input-method edit and waits for the name lookup.

@@ -42,8 +42,9 @@ The app lets you:
 - Validate a target, test response parsing, preview preprocessing, or upload a
   test file.
 
-Edits require **Save**. New targets and imports start as disabled drafts; save
-and enable them when ready. See the [configuration app guide](docs/configuration-app.md)
+**Save** applies target edits, credential changes and enablement together.
+**Discard** cancels them. New targets and imports start disabled. Choose
+**Enable** before saving to activate one. See the [configuration app guide](docs/configuration-app.md)
 for details.
 
 ## Build

@@ -12,9 +12,19 @@ setup templates, or configurations needing attention.
 
 **Add Target...** offers a blank target, packaged definitions, and native JSON
 import. New targets, template copies, duplicates, and imports start as unsaved,
-disabled drafts. Edit, **Save disabled draft**, then **Enable** when ready.
+disabled drafts. Click **Enable** before **Save** to publish a valid target
+in one step, or save it disabled and enable it later.
 Enabling checks the definition and active ID/filename conflicts. It does not
 check service availability or automatically upload anything.
+
+**Save** (Ctrl+S) applies all pending edits for the selected target, including
+wallet changes, enablement, deletion and preset restoration. The title shows
+an asterisk while changes are pending. **Discard…** resets the draft without
+changing the saved target or wallet. Switching targets, reloading and closing
+offer the same Save and Discard choices. Cancel keeps the draft open.
+Testing and exporting are separate actions that use the draft.
+
+On Save, the following changes take effect.
 
 - **Enable** on an available preset creates an active symlink. Package updates
   continue to update that definition.
@@ -28,7 +38,7 @@ check service availability or automatically upload anything.
   packaged preset after confirmation.
 - **More… → Delete...** removes the configured entry. Stored credentials are retained.
 
-After Enable or Disable, the editor follows the target and widens the filter
+After saving an Enable or Disable change, the editor follows the target and widens the filter
 if necessary. Disabling a packaged link selects its source preset. When a
 search hides the current target, the editor shows **Outside current filter**.
 Packaged definitions show whether the active filename is already in use.
@@ -106,22 +116,35 @@ The target stores a reference such as:
 **JSON**. It selects a single wallet reference automatically. If several fields
 or names are present, choose the one you want under **Request field**.
 
-Credential names accept letters, digits, dots, dashes, and underscores. The
-Credentials page can store/replace a secret, bind an existing name, remove a
-request-field binding, check references, or forget a stored credential. Storage
-changes take effect immediately; adding/removing a binding edits the draft and
-requires Save. Confirming **Store secret and use…** can overwrite a shared
-secret immediately, even if you later discard the draft. Choose a different
-credential name to keep a separate secret. The suggested name follows the
-target ID until you type a name or the draft references a credential.
-Forgetting a name affects every target using it.
+- After copying a target to another computer, use **Check credentials** to
+  check the local wallet without uploading. For `Bearer ${WALLET:racebin.api}`,
+  leave the wallet name alone, enter just the token and click **Save**.
+  Confirm the wallet changes. This preserves the request and updates every
+  target using that name in this wallet.
+- For a separate credential, change **Wallet name**, enter the new secret
+  or choose **Use existing credential**, then click **Save**.
+  Only the selected field changes. Custom prefixes and other placeholders stay
+  intact. Names accept letters, digits, dots, dashes and underscores.
+- Choose **Add a new binding…** to add another field. Clear an occupied field
+  explicitly in **Request** before repurposing it.
+- **Remove request field** edits the draft and leaves the wallet alone. Edit
+  complex expressions, endpoints and nested JSON directly in the request.
+  **Mark secret for deletion** removes the shared secret on Save and leaves
+  the references in place.
+
+Use **Add to draft** to prepare several secrets or test a new secret before
+saving. **Check credentials** and test uploads use staged values. **Clear entry**
+resets the current input. **Undo wallet changes** clears staged wallet operations
+and keeps request edits. **Discard…** drops both. Secrets stay in memory until
+Save and never appear in exported JSON. Cancelling confirmation keeps the draft.
+If saving fails, the app attempts to restore any wallet entries already changed.
+Check KWallet if it reports that a restoration failed.
 
 API keys can be placed in a header, query parameter, multipart field, URL encoded
 form field, or JSON object field. The body placement must match the request type.
 When the selected wallet key is already bound to the Authorization header,
 switching between **API key** and **Bearer token** with the secret box empty
-updates the draft directly. Click **Save** to keep the change. For a new
-binding, click **Use existing credential** before saving.
+updates the draft directly. Click **Save** to keep the change.
 Bearer and basic helpers start with the Authorization header. Basic auth stores
 the base64-encoded `username:password` value in KWallet and adds the `Basic ` prefix
 in JSON. A reused basic credential must already contain that encoded value.

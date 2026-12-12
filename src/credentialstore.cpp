@@ -79,29 +79,47 @@ void CredentialStore::read(const QStringList& keys, QObject* context, ReadCallba
     });
 }
 
-void CredentialStore::write(const QString& key, const QString& value, QObject* context, WriteCallback callback)
+void CredentialStore::commit(const Values& changes, QObject* context, SaveFile saveFile, WriteCallback done)
 {
-    if (!validKey(key) || value.isEmpty()) {
-        QTimer::singleShot(0, context, [callback]() {
-            callback(QStringLiteral(
-                "Enter a credential name (letters, digits, dot, dash, underscore) and a nonempty secret."));
-        });
-        return;
-    }
-    openWallet(context, [key, value, callback](KWallet::Wallet* wallet, const QString& error) {
-        callback(!wallet                                 ? error
-                : wallet->writePassword(key, value) == 0 ? QString { }
-                                                         : QStringLiteral("Could not save credential to KWallet."));
+    openWallet(context, [changes, saveFile, done](KWallet::Wallet* wallet, const QString& error) {
+        if (!wallet) {
+            done(error);
+            return;
+        }
+        Values original;
+        for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+            if (!validKey(it.key()) || (wallet->hasEntry(it.key())
+                    && wallet->readPassword(it.key(), original[it.key()]) != 0)) {
+                done(QStringLiteral("Could not read the original credential '%1'. Nothing was saved.").arg(it.key()));
+                return;
+            }
+        }
+        done(applyChanges(changes, original, [wallet](const QString& key, const QString* value) {
+            return (value ? wallet->writePassword(key, *value) : wallet->removeEntry(key)) == 0;
+        }, saveFile));
     });
 }
 
-void CredentialStore::remove(const QString& key, QObject* context, WriteCallback callback)
+QString CredentialStore::applyChanges(const Values& changes, const Values& original, Update update, SaveFile saveFile)
 {
-    openWallet(context, [key, callback](KWallet::Wallet* wallet, const QString& error) {
-        callback(!wallet                        ? error
-                : wallet->removeEntry(key) == 0 ? QString { }
-                                                : QStringLiteral("Could not remove credential from KWallet."));
-    });
+    QStringList written;
+    QString failure;
+    for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+        if (it.value().isEmpty() && !original.contains(it.key())) continue;
+        if (!update(it.key(), it.value().isEmpty() ? nullptr : &it.value())) {
+            failure = QStringLiteral("Could not update credential '%1'.").arg(it.key());
+            break;
+        }
+        written.append(it.key());
+    }
+    if (failure.isEmpty()) failure = saveFile();
+    if (failure.isEmpty()) return {};
+    for (const auto& key : written) {
+        const auto previous = original.constFind(key);
+        if (!update(key, previous == original.cend() ? nullptr : &previous.value()))
+            failure += QStringLiteral("\nCould not restore '%1'. Check this credential in KWallet.").arg(key);
+    }
+    return failure;
 }
 
 QStringList CredentialStore::requestStrings(const ParsedRequestConfig& request)

@@ -7,6 +7,7 @@ import QtQuick.Dialogs
 Item {
     id: root
 
+    required property bool credentialInputPending
     required property TestController controller
     required property TargetDraft draft
 
@@ -20,6 +21,7 @@ Item {
             Layout.fillWidth: true
             elide: Text.ElideRight
             text: root.controller.conflict ? qsTr("File changed on disk. Reload before testing.")
+                : root.credentialInputPending ? qsTr("Finish adding credentials to the draft before uploading.")
                 : qsTr("Upload destination: %1").arg(root.controller.destination)
             textFormat: Text.PlainText
             ToolTip.text: text
@@ -64,7 +66,7 @@ Item {
                 }
             }
             Button {
-                enabled: !root.controller.busy && !root.controller.conflict
+                enabled: !root.controller.busy && !root.controller.conflict && !root.credentialInputPending
                 objectName: "uploadTestFile"
                 text: qsTr("Upload test file")
                 onClicked: {

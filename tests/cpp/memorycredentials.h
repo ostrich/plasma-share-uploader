@@ -20,14 +20,17 @@ public:
         }
         QTimer::singleShot(0, context, [callback, result, error]() { callback(result, error); });
     }
-    void write(const QString& key, const QString& value, QObject* context, WriteCallback callback) override
+    QString failKey;
+    void commit(const Values& changes, QObject* context, SaveFile saveFile, WriteCallback done) override
     {
-        values.insert(key, value);
-        QTimer::singleShot(0, context, [callback]() { callback({ }); });
-    }
-    void remove(const QString& key, QObject* context, WriteCallback callback) override
-    {
-        values.remove(key);
-        QTimer::singleShot(0, context, [callback]() { callback({ }); });
+        QTimer::singleShot(0, context, [this, changes, saveFile, done]() {
+            const auto original = values;
+            done(applyChanges(changes, original, [this](const QString& key, const QString* value) {
+                if (key == failKey) return false;
+                if (value) values.insert(key, *value);
+                else values.remove(key);
+                return true;
+            }, saveFile));
+        });
     }
 };

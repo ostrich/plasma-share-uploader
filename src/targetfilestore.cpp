@@ -179,7 +179,7 @@ QString TargetFileStore::uniqueId(QString base) const
     return candidate;
 }
 
-QString TargetFileStore::save(const QString &path, const QByteArray &bytes, const QByteArray &expected, bool allowInvalid) const
+QString TargetFileStore::save(const QString &path, const QByteArray &bytes, const QByteArray &expected, bool allowInvalid, const Entry* movingFrom) const
 {
     if (bytes.size() > TargetRegistry::maxTargetBytes) return QStringLiteral("Target exceeds 4 MiB.");
     if (!owned(path)) return QStringLiteral("Choose a JSON file in the active or disabled target directory.");
@@ -190,6 +190,9 @@ QString TargetFileStore::save(const QString &path, const QByteArray &bytes, cons
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return QStringLiteral("Cannot create target directory.");
     QLockFile lock(lockPath(activePath()));
     if (!lock.tryLock(0)) return QStringLiteral("Another manager is changing targets. Try again.");
+    if (movingFrom && (!owned(movingFrom->path) || movingFrom->revision.isEmpty()
+            || !expected.isEmpty() || revision(movingFrom->path) != movingFrom->revision))
+        return QStringLiteral("The original target changed. Reload it before saving.");
     const QFileInfo existing(path);
     if (existing.exists() && !existing.isSymLink()
         && (!existing.isFile() || existing.size() > TargetRegistry::maxTargetBytes))
@@ -203,6 +206,17 @@ QString TargetFileStore::save(const QString &path, const QByteArray &bytes, cons
     if (!pending.open() || pending.write(bytes) != bytes.size() || !pending.flush()) return QStringLiteral("Could not prepare target file for saving.");
     pending.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     pending.close();
+    if (movingFrom) {
+        // Publish without replacing an existing destination. Keep the original
+        // until the complete edited copy is in place.
+        if (!pending.rename(path)) return QStringLiteral("Could not move the edited target. Check the destination.");
+        if (!QFile::remove(movingFrom->path)) {
+            if (!pending.remove()) return QStringLiteral("Could not remove the original or roll back the copy. Check both target directories.");
+            return QStringLiteral("Could not remove the original target.");
+        }
+        pending.setAutoRemove(false);
+        return {};
+    }
     // POSIX rename atomically replaces the directory entry, including a symlink.
     if (::rename(QFile::encodeName(pending.fileName()).constData(), QFile::encodeName(path).constData()) != 0)
         return QStringLiteral("Could not save target: %1").arg(QString::fromLocal8Bit(std::strerror(errno)));

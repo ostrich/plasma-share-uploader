@@ -81,7 +81,7 @@ ApplicationWindow {
         elide: Text.ElideRight
         leftPadding: 8
         rightPadding: 8
-        text: root.controller.message
+        text: root.controller.saving ? qsTr("Saving changes…") : root.controller.message
         textFormat: Text.PlainText
         topPadding: 3
     }
@@ -119,6 +119,7 @@ ApplicationWindow {
         onActivated: root.controller.request("close")
     }
     SplitView {
+        enabled: !root.controller.saving
         anchors.fill: parent
         anchors.margins: 8
 
@@ -296,6 +297,7 @@ ApplicationWindow {
                         }
                     }
                     TestPage {
+                        credentialInputPending: root.controller.credentials.inputPending || root.controller.credentials.busy
                         controller: root.controller.test
                         draft: root.controller.draft
                     }
@@ -328,6 +330,13 @@ ApplicationWindow {
                 }
                 Item {
                     Layout.fillWidth: true
+                }
+                Button {
+                    visible: root.controller.dirty
+                    enabled: !root.controller.test.busy
+                    objectName: "discardTarget"
+                    text: qsTr("Discard…")
+                    onClicked: root.controller.request("discard")
                 }
                 Button {
                     enabled: root.controller.actions.save

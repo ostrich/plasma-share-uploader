@@ -25,8 +25,7 @@ public:
     QList<ReadCallback> reads;
     QList<WriteCallback> writes;
     void read(const QStringList&, QObject*, ReadCallback callback) override { reads.append(std::move(callback)); }
-    void write(const QString&, const QString&, QObject*, WriteCallback callback) override { writes.append(std::move(callback)); }
-    void remove(const QString&, QObject*, WriteCallback callback) override { writes.append(std::move(callback)); }
+    void commit(const Values&, QObject*, SaveFile, WriteCallback callback) override { writes.append(std::move(callback)); }
 };
 
 namespace {
@@ -81,6 +80,7 @@ private slots:
     void reviewRegressionCases();
     void credentialFieldsRespectPlacementAndCase();
     void credentialBindingLocations();
+    void saveAndDiscardWalletChanges();
     void redactStructuredSecretsAndEncodedQueries();
     void targetFileBoundaries();
     void relativeLinksKeepDestination();
@@ -564,6 +564,8 @@ void TargetManagerTest::managerImportsExportsAndKeepsDraftsDisabled()
     manager.exportFile(QUrl::fromLocalFile(exported));
     QCOMPARE(QJsonDocument::fromJson(readBytes(exported)).object(), object);
     manager.request(QStringLiteral("toggle"));
+    QVERIFY(manager.dirty());
+    QVERIFY(manager.save());
     QVERIFY(QFileInfo::exists(active.filePath(QStringLiteral("raw.json"))));
     QVERIFY(!QFileInfo::exists(saved));
 }
@@ -613,13 +615,18 @@ void TargetManagerTest::credentialHelpersStoreReferencesAndHandleDraftChanges()
     CredentialController panel(&draft, &credentials);
     panel.addBinding(1, 0, QStringLiteral("Authorization"), QStringLiteral("demo"), QStringLiteral("secret-one"), { }, true);
     QTRY_VERIFY(!panel.busy());
+    QVERIFY(credentials.values.isEmpty());
+    QVERIFY(panel.dirty());
+    panel.saveChanges([] { return QString(); }, [](QString error) { QVERIFY(error.isEmpty()); });
+    QTRY_VERIFY(!panel.busy());
     QCOMPARE(credentials.values.value(QStringLiteral("demo")), QStringLiteral("secret-one"));
     QCOMPARE(ConfigJson::get(draft.document(),
                  { QStringLiteral("request"), QStringLiteral("headers"), QStringLiteral("Authorization") })
                  .toString(),
         QStringLiteral("Bearer ${WALLET:demo}"));
     QVERIFY(!draft.bytes().contains("secret-one"));
-    panel.useBinding(0, QStringLiteral("other"), QStringLiteral("secret-two"), { }, true);
+    credentials.values.insert(QStringLiteral("other"), QStringLiteral("secret-two"));
+    panel.useBinding(0, QStringLiteral("other"), {}, {}, false);
     draft.setValue({ QStringLiteral("description") }, QStringLiteral("Changed while waiting"));
     QTRY_VERIFY(!panel.busy());
     QVERIFY(!draft.bytes().contains("WALLET:other"));
@@ -705,12 +712,16 @@ void TargetManagerTest::managerPresetAndDraftActions()
     QCOMPARE(readBytes(source), original);
     manager.request(QStringLiteral("restore"));
     manager.confirm(true);
+    QVERIFY(!QFileInfo(active).isSymLink());
+    QVERIFY(manager.save());
     QVERIFY(QFileInfo(active).isSymLink());
     manager.request(QStringLiteral("delete"));
     manager.confirm(false);
     QVERIFY(QFileInfo(active).exists());
     manager.request(QStringLiteral("delete"));
     manager.confirm(true);
+    QVERIFY(QFileInfo(active).exists());
+    QVERIFY(manager.save());
     QVERIFY(!QFileInfo(active).exists());
     manager.request(QStringLiteral("new"));
     QVERIFY(manager.dirty());
@@ -729,6 +740,8 @@ void TargetManagerTest::managerPresetAndDraftActions()
     manager.draft()->setRawText(QStringLiteral("{broken"));
     QVERIFY(manager.save()); // Disabled malformed drafts stay repairable.
     manager.request(QStringLiteral("toggle"));
+    QVERIFY(manager.dirty());
+    QVERIFY(!manager.save());
     QCOMPARE(manager.selectedPath(), saved);
     QVERIFY(QFileInfo(saved).exists());
 }
@@ -814,14 +827,17 @@ void TargetManagerTest::credentialResetRetiresOperations()
     credentials.reads.at(1)({}, {});
     QVERIFY(!panel.busy());
     panel.addBinding(1, 0, {}, QStringLiteral("demo"), QStringLiteral("secret"), {}, true);
+    panel.saveChanges([] { return QString(); }, [](QString) { QFAIL("Obsolete callback"); });
     panel.reset();
+    draft.load(QJsonDocument(target()).toJson());
     panel.remove(QStringLiteral("demo"));
+    panel.saveChanges([] { return QString(); }, [](QString error) { QVERIFY(error.isEmpty()); });
     credentials.writes.at(0)({});
     QVERIFY(panel.busy());
     QVERIFY(!draft.bytes().contains("WALLET:demo"));
     credentials.writes.at(1)({});
     QVERIFY(!panel.busy());
-    QVERIFY(panel.message().contains(QStringLiteral("deleted")));
+    QVERIFY(!panel.dirty());
 }
 
 void TargetManagerTest::exportCancellationRetiresSnapshot()
@@ -894,6 +910,98 @@ void TargetManagerTest::resettingPreviewRemovesOwnedFiles()
     QVERIFY(!QFileInfo::exists(second));
 }
 
+void TargetManagerTest::saveAndDiscardWalletChanges()
+{
+    using namespace Qt::StringLiterals;
+    QTemporaryDir active, presets;
+    const auto path = active.filePath(u"raw.json"_s);
+    const auto original = QJsonDocument(target()).toJson();
+    writeBytes(path, original);
+    MemoryCredentials wallet;
+    wallet.values.insert(u"a"_s, u"previous"_s);
+    const auto initial = wallet.values;
+    TargetManagerController manager(presets.path(), active.path(), nullptr, &wallet);
+    QSignalSpy errors(&manager, &TargetManagerController::error);
+    QSignalSpy closed(&manager, &TargetManagerController::closeReady);
+    auto* panel = manager.credentials();
+    auto stage = [&]() {
+        panel->addBinding(1, 0, {}, u"a"_s, u"updated"_s, {}, true);
+        panel->addBinding(0, 0, u"X-Other"_s, u"b"_s, u"second"_s, {}, true);
+        QVERIFY(manager.actions().value(u"save"_s).toBool());
+        QCOMPARE(wallet.values, initial);
+        QCOMPARE(readBytes(path), original);
+    };
+    stage();
+    manager.request(u"reload"_s);
+    manager.resolveDraft(u"discard"_s);
+    QVERIFY(!manager.dirty());
+    stage();
+    manager.request(u"save"_s);
+    manager.confirm(false);
+    QVERIFY(manager.dirty());
+    QCOMPARE(wallet.values, initial);
+    wallet.failKey = u"b"_s;
+    manager.request(u"close"_s);
+    manager.resolveDraft(u"save"_s);
+    manager.confirm(true);
+    QVERIFY(manager.saving());
+    manager.request(u"reload"_s);
+    QTRY_VERIFY(!manager.saving());
+    QCOMPARE(errors.size(), 1);
+    QCOMPARE(closed.size(), 0);
+    QCOMPARE(wallet.values, initial);
+    QCOMPARE(readBytes(path), original);
+    QVERIFY(manager.dirty());
+
+    wallet.failKey.clear();
+    manager.request(u"toggle"_s);
+    const auto disabled = active.filePath(u"disabled/raw.json"_s);
+    QVERIFY(QDir().mkpath(active.filePath(u"disabled"_s)));
+    writeBytes(disabled, "occupied");
+    manager.request(u"save"_s);
+    manager.confirm(true);
+    QTRY_VERIFY(!manager.saving());
+    QCOMPARE(errors.size(), 2);
+    QCOMPARE(wallet.values, initial);
+    QCOMPARE(readBytes(path), original);
+    QCOMPARE(readBytes(disabled), QByteArray("occupied"));
+    QVERIFY(QFile::remove(disabled));
+    manager.request(u"close"_s);
+    manager.resolveDraft(u"save"_s);
+    manager.confirm(true);
+    QCOMPARE(closed.size(), 0);
+    QTRY_COMPARE(closed.size(), 1);
+    QVERIFY(!QFileInfo::exists(path));
+    QVERIFY(readBytes(disabled).contains("Bearer ${WALLET:a}"));
+    QVERIFY(!readBytes(disabled).contains("updated"));
+    QCOMPARE(wallet.values.value(u"a"_s), u"updated"_s);
+    QCOMPARE(wallet.values.value(u"b"_s), u"second"_s);
+    QVERIFY(!manager.dirty());
+
+    const auto bytes = readBytes(disabled);
+    panel->remove(u"a"_s);
+    QVERIFY(manager.dirty());
+    QVERIFY(wallet.values.contains(u"a"_s));
+    manager.request(u"discard"_s);
+    manager.confirm(true);
+    QVERIFY(!manager.dirty());
+    QVERIFY(wallet.values.contains(u"a"_s));
+    panel->remove(u"a"_s);
+    manager.request(u"save"_s);
+    manager.confirm(true);
+    QTRY_VERIFY(!manager.saving());
+    QVERIFY(!wallet.values.contains(u"a"_s));
+    QCOMPARE(readBytes(disabled), bytes);
+    panel->useBinding(0, u"a"_s, u"replacement"_s, {}, true);
+    manager.request(u"save"_s);
+    manager.confirm(true);
+    writeBytes(disabled, bytes + '\n');
+    QTRY_VERIFY(!manager.saving());
+    QCOMPARE(errors.size(), 3);
+    QVERIFY(!wallet.values.contains(u"a"_s));
+    QVERIFY(manager.dirty());
+}
+
 void TargetManagerTest::credentialBindingLocations()
 {
     TargetDraft draft;
@@ -940,6 +1048,8 @@ void TargetManagerTest::credentialBindingLocations()
     draft.setField(auth, u"Basic ${WALLET:account}"_s);
     panel.useBinding(0, u"account"_s, u"dummy"_s, u"user"_s, true);
     QTRY_VERIFY(!panel.busy());
+    panel.saveChanges([] { return QString(); }, [](QString error) { QVERIFY(error.isEmpty()); });
+    QTRY_VERIFY(!panel.busy());
     QCOMPARE(credentials.values.value(u"account"_s), QString::fromLatin1(QByteArray("user:dummy").toBase64()));
     QCOMPARE(draft.stringValue(auth), u"Basic ${WALLET:account}"_s);
 
@@ -971,6 +1081,8 @@ void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
     panel.useBinding(0, QStringLiteral("demo"), QStringLiteral("fresh"), {}, true);
     QTRY_VERIFY(!panel.busy());
     QCOMPARE(draft.bytes(), original);
+    panel.saveChanges([] { return QString(); }, [](QString error) { QVERIFY(error.isEmpty()); });
+    QTRY_VERIFY(!panel.busy());
     const auto updated = ConfigJson::get(draft.document(), headers).toObject();
     QCOMPARE(updated.size(), 1);
     QCOMPARE(updated.value(QStringLiteral("authorization")).toString(), QStringLiteral("Bearer ${WALLET:demo}"));
@@ -1111,9 +1223,13 @@ void TargetManagerTest::selectionAndSampleLifetime()
     QVERIFY(manager.save());
     QCOMPARE(test->file(), first);
     manager.request(QStringLiteral("toggle"));
+    QVERIFY(manager.dirty());
+    QVERIFY(manager.save());
     QCOMPARE(manager.selectedPath(), active.filePath(QStringLiteral("disabled/second.json")));
     QCOMPARE(manager.selectedIndex(), 0);
     manager.request(QStringLiteral("toggle"));
+    QVERIFY(manager.dirty());
+    QVERIFY(manager.save());
     QCOMPARE(manager.selectedPath(), second);
     manager.setSearch({ });
     manager.request(QStringLiteral("select"), first);

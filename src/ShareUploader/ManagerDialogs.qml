@@ -64,6 +64,7 @@ Item {
     }
     Dialog {
         id: confirmation
+        objectName: "confirmChanges"
 
         anchors.centerIn: Overlay.overlay
         modal: true
@@ -73,12 +74,22 @@ Item {
         onAccepted: root.controller.confirm(true)
         onRejected: root.controller.confirm(false)
 
-        Label {
-            id: confirmText
+        contentItem: ScrollView {
+            id: scroll
+            leftPadding: 16
+            rightPadding: 16
+            topPadding: 8
+            bottomPadding: 8
+            implicitHeight: Math.min(confirmText.implicitHeight, 260) + topPadding + bottomPadding
+            contentWidth: availableWidth
+            clip: true
 
-            textFormat: Text.PlainText
-            width: parent.width
-            wrapMode: Text.Wrap
+            Label {
+                id: confirmText
+                textFormat: Text.PlainText
+                width: scroll.availableWidth
+                wrapMode: Text.Wrap
+            }
         }
     }
     Dialog {
