@@ -3,3 +3,8 @@
 /src/generated/
 /arch/local/
 /.notes/
+
+# Generated Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
