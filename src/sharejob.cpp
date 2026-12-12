@@ -79,7 +79,14 @@ void ShareJob::start()
     m_phase = Phase::Staging;
     m_pickerParent = invokingWindow();
     // Purpose callers may remove their temporary input as soon as start() returns.
-    m_originalFiles = collectSharedFilePaths(data());
+    bool incomplete = false;
+    m_originalFiles = collectSharedFilePaths(data(), &incomplete);
+    if (incomplete) {
+        QTimer::singleShot(0, this, [this]() {
+            finishError(tr("Some selected items are missing or are not local files. No files were uploaded."));
+        });
+        return;
+    }
     if (m_originalFiles.isEmpty()) {
         QTimer::singleShot(0, this, [this]() { finishError(QStringLiteral("No local files found to upload.")); });
         return;
@@ -199,13 +206,6 @@ void ShareJob::uploadPreparedFile()
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (m_phase != Phase::Uploading) { reply->deleteLater(); return; }
         UploadResult result = m_uploader.parseReply(reply);
-        result.errorMessage = CredentialStore::redact(result.errorMessage, m_secretValues);
-        result.responseInfo.responseText = CredentialStore::redact(result.responseInfo.responseText, m_secretValues);
-        result.responseInfo.responseUrl = CredentialStore::redact(result.responseInfo.responseUrl, m_secretValues);
-        result.responseInfo.reasonPhrase = CredentialStore::redact(result.responseInfo.reasonPhrase, m_secretValues);
-        for (auto it = result.responseInfo.headers.begin(); it != result.responseInfo.headers.end(); ++it)
-            it.value() = it.key().compare(QStringLiteral("set-cookie"), Qt::CaseInsensitive) == 0
-                ? QStringLiteral("[redacted]") : CredentialStore::redact(it.value().toString(), m_secretValues);
         reply->deleteLater();
 
         if (!result.ok) {
@@ -213,6 +213,17 @@ void ShareJob::uploadPreparedFile()
             return;
         }
 
+        result.redactDiagnostics(m_secretValues);
+        // Keep every link and status, but bound optional diagnostics across the batch.
+        const auto bytes = QJsonDocument(result.responseInfo.toJson()).toJson(QJsonDocument::Compact).size();
+        if (bytes > m_metadataRemaining) {
+            const int status = result.responseInfo.statusCode;
+            result.responseInfo = {};
+            result.responseInfo.statusCode = status;
+            result.responseInfo.omitted = true;
+        } else {
+            m_metadataRemaining -= bytes;
+        }
         m_uploadResults.append(result);
         m_uploadedUrls.append(result.url);
         ++m_nextIndex;

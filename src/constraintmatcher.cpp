@@ -1,21 +1,10 @@
 #include "constraintmatcher.h"
+#include "targetformat.h"
 
 #include <QFileInfo>
 #include <QMimeDatabase>
 
 namespace {
-bool mimeMatchesPattern(const QString& mimeType, const QString& pattern)
-{
-    if (pattern == QLatin1StringView("*/*")) {
-        return true;
-    }
-    if (pattern.endsWith(QLatin1StringView("/*"))) {
-        const QStringView prefix = QStringView { pattern }.left(pattern.size() - 1);
-        return mimeType.startsWith(prefix);
-    }
-    return mimeType == pattern;
-}
-
 QString normalizeExtension(const QString& extension)
 {
     QString normalized = extension.trimmed().toLower();
@@ -47,7 +36,7 @@ bool ConstraintMatcher::targetMatchesFiles(const TargetDefinition& target, const
             const auto mimeType = mimeDb.mimeTypeForFile(filePath, QMimeDatabase::MatchContent).name();
             bool matched = false;
             for (const auto& pattern : mimeTypes) {
-                if (mimeMatchesPattern(mimeType, pattern)) {
+                if (TargetFormat::mimeMatchesPattern(mimeType, pattern)) {
                     matched = true;
                     break;
                 }

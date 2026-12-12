@@ -2,6 +2,7 @@
 #include "asyncfilecopy.h"
 
 #include "targetpreuploadconfigparser.h"
+#include "targetformat.h"
 
 #include <QDir>
 #include <QEventLoop>
@@ -17,20 +18,6 @@
 
 namespace {
 constexpr int kDefaultPreUploadTimeoutMs = 30000;
-
-bool mimeMatchesPattern(const QString &mimeType, const QString &pattern)
-{
-    if (pattern == QLatin1StringView("*/*")) {
-        return true;
-    }
-
-    if (pattern.endsWith(QLatin1StringView("/*"))) {
-        const QStringView typePrefix = QStringView{pattern}.left(pattern.size() - 1);
-        return mimeType.startsWith(typePrefix);
-    }
-
-    return mimeType == pattern;
-}
 
 QString substituteCommandArg(const QString &arg, const QString &filePath, const QString &outFilePath)
 {
@@ -180,7 +167,7 @@ private:
         bool foundRule = false;
         for (const auto &rule : config.rules) {
             for (const auto &pattern : rule.mimePatterns) {
-                if (mimeMatchesPattern(mimeType, pattern)) {
+                if (TargetFormat::mimeMatchesPattern(mimeType, pattern)) {
                     m_rule = rule;
                     foundRule = true;
                     break;

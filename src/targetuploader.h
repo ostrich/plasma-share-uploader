@@ -13,6 +13,7 @@ struct UploadResponseInfo {
     QString responseUrl;
     QJsonObject headers;
     QString responseText;
+    bool omitted = false;
 
     QJsonObject toJson() const;
 };
@@ -24,6 +25,8 @@ struct UploadResult {
     QString deletionUrl;
     QString errorMessage;
     UploadResponseInfo responseInfo;
+    void redactDiagnostics(const QStringList& secrets);
+    void redactTestResult(const QStringList& secrets);
 
     QJsonObject toJson() const;
 };

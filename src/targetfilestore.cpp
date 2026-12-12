@@ -1,5 +1,6 @@
 #include "targetfilestore.h"
 #include "targetconfigparser.h"
+#include "credentialstore.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -21,7 +22,6 @@ namespace {
 QString absolute(const QString &path) { return QDir::cleanPath(QFileInfo(path).absoluteFilePath()); }
 bool exists(const QString &path) { const QFileInfo f(path); return f.exists() || f.isSymLink(); }
 QString lockPath(const QString &active) { return QFileInfo(active).absolutePath() + QStringLiteral("/.target-manager.lock"); }
-const QRegularExpression sensitive(QStringLiteral("authorization|cookie|password|passwd|secret|token|api.?key|userhash|^key$"), QRegularExpression::CaseInsensitiveOption);
 bool reference(const QString &text)
 {
     static const QRegularExpression pattern(QStringLiteral(
@@ -35,12 +35,15 @@ QJsonValue exportValue(const QJsonValue &value, const QString &path, const QStri
         auto object = value.toObject();
         for (auto it = object.begin(); it != object.end(); ++it) {
             const QString fieldPath = path + QLatin1Char('/') + it.key();
-            if (sensitive.match(it.key()).hasMatch() && it.value().isString() && !it.value().toString().isEmpty() && !reference(it.value().toString())) {
+            const QJsonValue original = it.value();
+            if (CredentialStore::sensitiveField(it.key()) && !original.isNull()
+                && (!original.isString() || (!original.toString().isEmpty() && !reference(original.toString())))) {
                 QString name = (id + QLatin1Char('_') + it.key()).toUpper();
                 name.replace(QRegularExpression(QStringLiteral("[^A-Z0-9_]")), QStringLiteral("_"));
                 if (name.isEmpty() || name.front().isDigit()) name.prepend(QStringLiteral("UPLOAD_"));
                 it.value() = QStringLiteral("${ENV:%1}").arg(name);
-                if (redacted) redacted->append(fieldPath);
+                if (redacted) redacted->append(original.isString() ? fieldPath
+                    : fieldPath + QStringLiteral(" (non-string value replaced with a string reference)"));
             } else it.value() = exportValue(it.value(), fieldPath, id, redacted);
         }
         return object;
@@ -61,11 +64,10 @@ QString TargetFileStore::bundledPath() const { return absolute(m_registry.bundle
 QByteArray TargetFileStore::revision(const QString &path)
 {
     if (!exists(path)) return {};
-    QFile file(path);
     QByteArray bytes;
-    if (file.open(QIODevice::ReadOnly)) bytes = file.readAll();
-    const auto link = QFileInfo(path).symLinkTarget().toUtf8();
-    return QCryptographicHash::hash(link + '\0' + bytes, QCryptographicHash::Sha256);
+    const auto error = TargetRegistry::readFile(path, bytes);
+    const auto link = QFileInfo(path).readSymLink().toUtf8();
+    return QCryptographicHash::hash(link + '\0' + error.toUtf8() + '\0' + bytes, QCryptographicHash::Sha256);
 }
 
 QStringList TargetFileStore::validate(const QByteArray &bytes)
@@ -88,18 +90,17 @@ TargetFileStore::Entry TargetFileStore::read(const QString &path, Kind kind)
     entry.path = absolute(path);
     entry.kind = kind;
     const QFileInfo info(path);
-    const auto link = info.symLinkTarget().toUtf8();
+    const auto link = info.readSymLink().toUtf8();
     entry.linked = info.isSymLink();
-    QFile file(path);
-    if (file.open(QIODevice::ReadOnly)) {
-        entry.bytes = file.readAll();
+    const auto error = TargetRegistry::readFile(path, entry.bytes);
+    if (error.isEmpty()) {
         entry.object = QJsonDocument::fromJson(entry.bytes).object();
         entry.problems = validate(entry.bytes);
-    } else entry.problems.append(QStringLiteral("Cannot read file: %1").arg(file.errorString()));
+    } else entry.problems.append(error);
     // The edit revision must describe the bytes actually loaded, not a second
     // read that could already contain a concurrent external edit.
     if (info.exists() || entry.linked)
-        entry.revision = QCryptographicHash::hash(link + '\0' + entry.bytes, QCryptographicHash::Sha256);
+        entry.revision = QCryptographicHash::hash(link + '\0' + error.toUtf8() + '\0' + entry.bytes, QCryptographicHash::Sha256);
     return entry;
 }
 
@@ -165,6 +166,7 @@ QString TargetFileStore::uniqueId(QString base) const
 
 QString TargetFileStore::save(const QString &path, const QByteArray &bytes, const QByteArray &expected, bool allowInvalid) const
 {
+    if (bytes.size() > TargetRegistry::maxTargetBytes) return QStringLiteral("Target exceeds 4 MiB.");
     if (!owned(path)) return QStringLiteral("Choose a JSON file in the active or disabled target directory.");
     if (!allowInvalid || QFileInfo(path).absolutePath() == activePath()) {
         const auto problems = validate(bytes);
@@ -173,6 +175,10 @@ QString TargetFileStore::save(const QString &path, const QByteArray &bytes, cons
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return QStringLiteral("Cannot create target directory.");
     QLockFile lock(lockPath(activePath()));
     if (!lock.tryLock(0)) return QStringLiteral("Another manager is changing targets. Try again.");
+    const QFileInfo existing(path);
+    if (existing.exists() && !existing.isSymLink()
+        && (!existing.isFile() || existing.size() > TargetRegistry::maxTargetBytes))
+        return QStringLiteral("Cannot overwrite a special or oversized target file.");
     if (revision(path) != expected) return QStringLiteral("The target changed outside this editor. Reload it before saving.");
     if (QFileInfo(path).absolutePath() == activePath()) {
         const auto error = conflict(QJsonDocument::fromJson(bytes).object(), path);
@@ -223,6 +229,19 @@ QString TargetFileStore::setEnabled(const Entry &entry, bool enabled) const
         return QFile::remove(entry.path) ? QString{} : QStringLiteral("Could not remove preset link.");
     }
     if (exists(destination)) return QStringLiteral("Destination already exists: %1").arg(destination);
+    if (entry.linked) {
+        const QFileInfo source(entry.path);
+        const auto link = source.readSymLink();
+        if (link.isEmpty()) return QStringLiteral("Cannot read target link.");
+        if (QDir::isRelativePath(link)) {
+            // Preserve the original path, including any intermediate symlinks.
+            if (!QFile::link(source.absolutePath() + QLatin1Char('/') + link, destination))
+                return QStringLiteral("Could not create target link.");
+            if (QFile::remove(entry.path)) return {};
+            QFile::remove(destination);
+            return QStringLiteral("Could not remove original target link.");
+        }
+    }
     return QFile::rename(entry.path, destination) ? QString{} : QStringLiteral("Could not move target.");
 }
 
@@ -263,7 +282,8 @@ QJsonObject TargetFileStore::portable(const QJsonObject &object, QStringList *re
     const auto endpoint = request.value(QStringLiteral("url")).toString();
     const QUrl url(endpoint);
     bool sensitiveUrl = !url.userInfo().isEmpty();
-    for (const auto &item : QUrlQuery(url).queryItems()) if (sensitive.match(item.first).hasMatch() && !reference(item.second)) sensitiveUrl = true;
+    for (const auto &item : QUrlQuery(url).queryItems(QUrl::FullyDecoded))
+        if (CredentialStore::sensitiveField(item.first) && !reference(item.second)) sensitiveUrl = true;
     if (sensitiveUrl) {
         request.insert(QStringLiteral("url"), QStringLiteral("${ENV:UPLOAD_ENDPOINT}"));
         result.insert(QStringLiteral("request"), request);

@@ -10,6 +10,9 @@
 #include <QMap>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 void appendRegistryDiagnostic(QList<TargetDiagnostic> &diagnostics,
@@ -84,13 +87,14 @@ void loadTargetFile(const QString &path, QMap<QString, TargetDefinition> &target
                                                   : QStringLiteral("Target configuration is not a regular file"));
         return;
     }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.open_failed"), QStringLiteral("Failed to open target file"));
+    QByteArray bytes;
+    const auto error = TargetRegistry::readFile(path, bytes);
+    if (!error.isEmpty()) {
+        appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.open_failed"), error);
         return;
     }
 
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
     if (!doc.isObject() || doc.object().isEmpty()) {
         appendRegistryDiagnostic(diagnostics, path, {}, QStringLiteral("file.invalid_json_object"), QStringLiteral("Target file is not a JSON object"));
         return;
@@ -113,6 +117,30 @@ void loadTargetFile(const QString &path, QMap<QString, TargetDefinition> &target
     targetPaths.insert(definition.id(), path);
     targets.insert(definition.id(), definition);
 }
+}
+
+QString TargetRegistry::readFile(const QString &path, QByteArray &bytes)
+{
+    bytes.clear();
+    if (!QFileInfo(path).isFile())
+        return QStringLiteral("Target must be an existing regular file.");
+    // Recheck the opened descriptor. A replaced symlink must never block the UI on a FIFO.
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return QStringLiteral("Cannot open target file.");
+    struct stat info {};
+    QFile file;
+    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)
+        || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+        ::close(fd);
+        return QStringLiteral("Cannot open a regular target file.");
+    }
+    if (info.st_size < 0 || info.st_size > maxTargetBytes) return QStringLiteral("Target exceeds 4 MiB.");
+    // Read one byte past the reported size to detect concurrent growth.
+    const auto data = file.read(info.st_size + 1);
+    if (file.error() != QFileDevice::NoError) return file.errorString();
+    if (data.size() != info.st_size) return QStringLiteral("Target changed while being read. Reload it.");
+    bytes = data;
+    return {};
 }
 
 TargetRegistry::TargetRegistry(QString bundledPath, QString activePath)

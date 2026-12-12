@@ -104,16 +104,7 @@ void UploadTestRunner::prepare(const ParsedTargetConfig &config, bool previewOnl
             connect(reply, &QNetworkReply::finished, m_run, [this, reply, uploader, run]() {
                 if (!current(run)) return;
                 auto result = uploader->parseReply(reply);
-                result.url = CredentialStore::redact(result.url, m_secrets);
-                result.thumbnailUrl = CredentialStore::redact(result.thumbnailUrl, m_secrets);
-                result.deletionUrl = CredentialStore::redact(result.deletionUrl, m_secrets);
-                result.errorMessage = CredentialStore::redact(result.errorMessage, m_secrets);
-                result.responseInfo.responseText = CredentialStore::redact(result.responseInfo.responseText.left(1024 * 1024), m_secrets);
-                result.responseInfo.responseUrl = CredentialStore::redact(result.responseInfo.responseUrl, m_secrets);
-                for (auto it = result.responseInfo.headers.begin(); it != result.responseInfo.headers.end(); ++it) {
-                    if (it.key().compare(QStringLiteral("set-cookie"), Qt::CaseInsensitive) == 0) it.value() = QStringLiteral("[redacted]");
-                    else it.value() = CredentialStore::redact(it.value().toString(), m_secrets);
-                }
+                result.redactTestResult(m_secrets);
                 emit completed(result); finish(run);
             });
         });

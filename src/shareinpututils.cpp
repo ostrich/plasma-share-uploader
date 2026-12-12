@@ -1,5 +1,6 @@
 #include "shareinpututils.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonValue>
@@ -12,7 +13,9 @@ void appendLocalFilePath(QStringList &paths, const QString &urlText)
         return;
     }
 
-    const QUrl url = QUrl::fromUserInput(urlText, QString(), QUrl::AssumeLocalFile);
+    // Purpose supplies serialized URLs or absolute paths. User-input parsing
+    // trims legitimate whitespace and can select a different file.
+    const QUrl url = QDir::isAbsolutePath(urlText) ? QUrl::fromLocalFile(urlText) : QUrl(urlText);
     if (!url.isLocalFile()) {
         return;
     }
@@ -25,8 +28,9 @@ void appendLocalFilePath(QStringList &paths, const QString &urlText)
 }
 }
 
-QStringList collectSharedFilePaths(const QJsonObject &data)
+QStringList collectSharedFilePaths(const QJsonObject &data, bool *incomplete)
 {
+    if (incomplete) *incomplete = false;
     QStringList paths;
 
     const QJsonValue urlsValue = data.value(QStringLiteral("urls"));
@@ -34,6 +38,10 @@ QStringList collectSharedFilePaths(const QJsonObject &data)
         const QJsonArray urlsArray = urlsValue.toArray();
         for (const QJsonValue &value : urlsArray) {
             appendLocalFilePath(paths, value.toString());
+        }
+        if (!paths.isEmpty() && paths.size() != urlsArray.size()) {
+            if (incomplete) *incomplete = true;
+            return {};
         }
     }
 

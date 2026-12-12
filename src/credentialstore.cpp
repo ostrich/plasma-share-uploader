@@ -1,6 +1,7 @@
 #include "credentialstore.h"
 
 #include <KWallet>
+#include <QBitArray>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -8,7 +9,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
-#include <algorithm>
 
 namespace {
 const QString folder = QStringLiteral("plasma-share-uploader");
@@ -25,9 +25,11 @@ void openWallet(QObject* context, std::function<void(KWallet::Wallet*, QString)>
     QObject::connect(wallet, &KWallet::Wallet::walletOpened, context, [wallet, callback](bool ok) {
         const bool ready
             = ok && (wallet->hasFolder(folder) || wallet->createFolder(folder)) && wallet->setFolder(folder);
+        // A callback can synchronously cancel the run and delete context.
+        wallet->setParent(nullptr);
+        wallet->deleteLater();
         callback(ready ? wallet : nullptr,
             ready ? QString { } : QStringLiteral("Could not open the uploader's KWallet folder."));
-        wallet->deleteLater();
     });
 }
 
@@ -152,6 +154,14 @@ QStringList CredentialStore::missingEnvironment(const ParsedRequestConfig& reque
     return missing;
 }
 
+bool CredentialStore::sensitiveField(const QString& name)
+{
+    static const QRegularExpression pattern(
+        QStringLiteral("authorization|cookie|password|passwd|secret|token|api.?key|userhash|^key$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return pattern.match(name).hasMatch();
+}
+
 QStringList CredentialStore::secretValues(const ParsedRequestConfig& request, const Values& walletValues)
 {
     QStringList values = walletValues.values();
@@ -161,9 +171,6 @@ QStringList CredentialStore::secretValues(const ParsedRequestConfig& request, co
         while (matches.hasNext())
             values.append(QString::fromLocal8Bit(qgetenv(matches.next().captured(1).toUtf8().constData())));
     }
-    const QRegularExpression sensitive(
-        QStringLiteral("authorization|cookie|password|passwd|secret|token|api.?key|userhash|^key$"),
-        QRegularExpression::CaseInsensitiveOption);
     auto addSecret = [&values](const QString& value) {
         values.append(value);
         if (value.startsWith(QLatin1StringView("Bearer "), Qt::CaseInsensitive)
@@ -172,28 +179,29 @@ QStringList CredentialStore::secretValues(const ParsedRequestConfig& request, co
     };
     for (const auto& map : { request.headers, request.query, request.multipartFields, request.formFields })
         for (auto it = map.begin(); it != map.end(); ++it)
-            if (sensitive.match(it.key()).hasMatch())
+            if (sensitiveField(it.key()))
                 addSecret(it.value());
-    std::function<void(QJsonValue)> collect = [&](QJsonValue value) {
-        if (value.isArray())
-            for (const auto& v : value.toArray())
-                collect(v);
-        if (value.isObject()) {
+    std::function<void(QJsonValue, bool)> collect = [&](QJsonValue value, bool sensitive) {
+        if (value.isArray()) {
+            for (const auto& item : value.toArray())
+                collect(item, sensitive);
+        } else if (value.isObject()) {
             const auto object = value.toObject();
-            for (auto it = object.begin(); it != object.end(); ++it) {
-                if (sensitive.match(it.key()).hasMatch() && it.value().isString())
-                    addSecret(it.value().toString());
-                else
-                    collect(it.value());
-            }
+            for (auto it = object.begin(); it != object.end(); ++it)
+                collect(it.value(), sensitive || sensitiveField(it.key()));
+        } else if (sensitive && value.isString()) {
+            addSecret(value.toString());
+        } else if (sensitive && (value.isDouble() || value.isBool())) {
+            const auto json = QJsonDocument(QJsonArray { value }).toJson(QJsonDocument::Compact);
+            addSecret(QString::fromUtf8(json.mid(1, json.size() - 2)));
         }
     };
-    collect(request.jsonValue);
+    collect(request.jsonValue, false);
     const QUrl url(request.url);
     if (!url.password().isEmpty())
         addSecret(url.password());
     for (const auto& item : QUrlQuery(url).queryItems(QUrl::FullyDecoded))
-        if (sensitive.match(item.first).hasMatch())
+        if (sensitiveField(item.first))
             addSecret(item.second);
     values.removeAll(QString { });
     values.removeDuplicates();
@@ -202,18 +210,38 @@ QStringList CredentialStore::secretValues(const ParsedRequestConfig& request, co
 
 QString CredentialStore::redact(QString text, const QStringList& secrets)
 {
+    if (text.isEmpty() || secrets.isEmpty()) return text;
     QStringList variants;
     for (const auto& secret : secrets) {
         if (secret.isEmpty())
             continue;
         variants.append(secret);
-        variants.append(QString::fromLatin1(QUrl::toPercentEncoding(secret)));
+        const auto encoded = QUrl::toPercentEncoding(secret);
+        variants.append(QString::fromLatin1(encoded));
+        // Network error strings can contain Qt's partially decoded display URL.
+        variants.append(QUrl::fromEncoded(QByteArray("?") + encoded).query());
         auto json = QJsonDocument(QJsonArray { secret }).toJson(QJsonDocument::Compact);
         variants.append(QString::fromUtf8(json.mid(2, json.size() - 4)));
     }
-    std::sort(variants.begin(), variants.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
-    for (const auto& value : variants)
-        if (!value.isEmpty())
-            text.replace(value, QStringLiteral("[redacted]"));
+    variants.removeDuplicates();
+    // Match the original only. Short secrets can also occur in "[redacted]".
+    QBitArray hidden;
+    for (const auto& value : variants) {
+        if (value.isEmpty()) continue;
+        qsizetype pos = 0;
+        while ((pos = text.indexOf(value, pos)) >= 0) {
+            if (hidden.isEmpty()) hidden.resize(text.size());
+            hidden.fill(true, pos, pos + value.size());
+            ++pos;
+        }
+    }
+    if (!hidden.isEmpty()) {
+        QString result;
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            if (!hidden.testBit(i)) result += text.at(i);
+            else if (i == 0 || !hidden.testBit(i - 1)) result += QStringLiteral("[redacted]");
+        }
+        return result;
+    }
     return text;
 }

@@ -1,4 +1,5 @@
 #include "preuploadprocessor.h"
+#include "constraintmatcher.h"
 
 #include <QDir>
 #include <QFile>
@@ -15,6 +16,26 @@ class PreUploadProcessorTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void mixedCaseMimeMatchesInBothStages()
+    {
+        QTemporaryDir dir;
+        const auto path = writeTempFile(dir, QStringLiteral("sample.amr"), "#!AMR\n");
+        auto config = rawTarget(QUrl(QStringLiteral("https://example.test/upload")));
+        const QJsonArray patterns { QStringLiteral("audio/AMR") };
+        config.insert(QStringLiteral("accept"), QJsonObject{{QStringLiteral("mimeTypes"), patterns}});
+        config.insert(QStringLiteral("preUpload"), QJsonArray{QJsonObject{
+            {QStringLiteral("mime"), patterns}, {QStringLiteral("fileHandling"), QStringLiteral("inplace_copy")},
+            {QStringLiteral("commands"), QJsonArray{commandObject({pythonExecutable(),
+                fixtureScriptPath(QStringLiteral("append_text.py")), QStringLiteral("${FILE}"), QStringLiteral("processed")})}}}});
+        TargetDefinition definition;
+        QVERIFY(TargetConfigParser::parse(config, &definition.target));
+        QVERIFY(ConstraintMatcher::targetMatchesFiles(definition, {path}));
+        const auto result = PreUploadProcessor::preprocessFile(definition.target.preUpload, path);
+        QVERIFY2(result.ok, qPrintable(result.errorMessage));
+        QFile processed(result.uploadPath);
+        QVERIFY(processed.open(QIODevice::ReadOnly));
+        QVERIFY(processed.readAll().endsWith("processed"));
+    }
     void returnsOriginalPathWhenNoRulesMatch();
     void literalPlaceholderFilename();
     void boundsCommandDiagnostics();

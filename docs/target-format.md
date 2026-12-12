@@ -46,7 +46,7 @@ are in [targets](../targets); their upstream references are recorded in
 | `response` | Required response object containing `url`. |
 | `displayName` | Optional string. Omitted or empty uses `id`. |
 | `description` | Optional string. Defaults to empty. |
-| `icon` | Optional icon-name string. Omitted or empty uses `image-x-generic`. |
+| `icon` | Theme icon name, local image path or explicit HTTP(S) image URL. The picker fetches only explicit remote icons. Omitted or empty uses `image-x-generic`. |
 | `accept` | Optional file acceptance object, described below. |
 | `preUpload` | Optional array of preprocessing rules. Omitted or empty runs no commands. |
 
@@ -94,7 +94,8 @@ check. `method` must be explicitly uppercase `POST` or `PUT`; multipart supports
 only `POST`. There is no implicit method or body type.
 
 `request.headers` and `request.query` are optional string maps. Map keys must be
-nonempty; values must be strings, including empty strings if needed. Query names
+nonempty and values must be strings, including empty strings if needed.
+Header names must be unique ignoring case. Query names
 and values are percent-encoded and added to the endpoint's existing query.
 
 All body settings live in `request.body`:
@@ -172,7 +173,7 @@ Each extractor requires an explicit `type`:
 | `json_pointer` | Required `pointer`; selects a string in a JSON response. |
 | `regex` | Required nonempty `pattern`, using Qt's regular expression syntax. Optional integer `group`, default `1`; `0` selects the entire match. The pattern must compile and the group must exist. Uses the first match. |
 | `header` | Required nonempty `name`; header names are case-insensitive. |
-| `redirect_url` | Uses a redirect target if provided, otherwise the reply URL. A relative redirect target is resolved against the reply URL. |
+| `redirect_url` | Requires a 3xx redirect to a different URL. Relative locations resolve against the reply URL. A missing redirect or fragment-only change yields no value. |
 | `xml_path` | Required `path`; selects the text content of an XML element using the limited path syntax below. |
 
 Like body settings, inactive extractor settings can be retained. Supplied known
@@ -276,6 +277,9 @@ The Share job reports `url`/`urls`, and `thumbnailUrl`/`thumbnailUrls` and
 `deletionUrl`/`deletionUrls` when present. `results` contains per-upload objects
 with these URLs and a `response` object. That response records `statusCode`,
 `reasonPhrase`, `responseUrl`, lowercased `headers`, and `responseText`.
+Each batch retains up to 4 MiB of response metadata measured as compact JSON.
+If a response exceeds the remaining budget, its `response` contains only
+`statusCode` and `metadataOmitted: true`. All extracted links remain available.
 
 If a later file fails, completed uploads remain in the job output and their URLs
 are copied to the clipboard. This result structure is separate from the target's

@@ -562,7 +562,7 @@ void TargetUploaderTest::relativeRedirectResolvesAgainstReplyUrl()
 {
     HttpCaptureServer server;
     QVERIFY(server.start());
-    server.enqueueResponse({ 302, "Found", "text/plain", { { "Location", "../files/result?token=a%2Bb" } }, { } });
+    server.enqueueResponse({ 302, "Found", "text/plain", { { "Location", "../files/a%20result?token=a%2Bb" } }, { } });
     QTemporaryDir dir;
     const QString filePath = writeTempFile(dir, QStringLiteral("input.txt"), "body");
     auto config = rawTarget(server.url(QStringLiteral("/api/upload")));
@@ -573,8 +573,18 @@ void TargetUploaderTest::relativeRedirectResolvesAgainstReplyUrl()
     QNetworkAccessManager manager;
     const auto result = runUpload(uploader, filePath, manager);
     QVERIFY(result.ok);
-    QCOMPARE(result.url, server.url(QStringLiteral("/files/result")).toString() + QStringLiteral("?token=a%2Bb"));
+    QCOMPARE(result.url, server.url().toString() + QStringLiteral("files/a%20result?token=a%2Bb"));
     QCOMPARE(server.requests().size(), 1);
+
+    UploadResponseInfo fixture;
+    fixture.statusCode = 302;
+    fixture.responseUrl = QStringLiteral("https://example.test/upload?token=private");
+    fixture.headers.insert(QStringLiteral("Location"), QStringLiteral("#fragment"));
+    QVERIFY(!uploader.parseResponse(fixture).ok);
+    fixture.headers.insert(QStringLiteral("Location"), QStringLiteral("https://files.example/a%20b"));
+    QCOMPARE(uploader.parseResponse(fixture).url, QStringLiteral("https://files.example/a%20b"));
+    fixture.statusCode = 200;
+    QVERIFY(!uploader.parseResponse(fixture).ok);
 }
 
 void TargetUploaderTest::multipartEscapesHeaderParameters()

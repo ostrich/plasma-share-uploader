@@ -37,7 +37,7 @@ TestController::TestController(TargetDraft* draft, CredentialStore* credentials,
     });
     connect(&m_runner, &UploadTestRunner::completed, this, [this](const UploadResult& result) {
         m_url = result.responseInfo.responseUrl;
-        m_status = result.responseInfo.statusCode ? result.responseInfo.statusCode : 200;
+        m_status = result.responseInfo.statusCode;
         m_headers.setValue(result.responseInfo.headers.toVariantMap());
         setResponseBody(result.responseInfo.responseText);
         if (result.ok)
@@ -114,6 +114,10 @@ void TestController::parseResponse()
 {
     if (!valid())
         return;
+    if (!m_status) {
+        log(tr("No HTTP response was received. Set a status to parse a manual response."));
+        return;
+    }
     if (!m_headers.error().isEmpty()) {
         log(m_headers.error());
         return;
@@ -130,8 +134,9 @@ void TestController::parseResponse()
     ParsedTargetConfig config;
     TargetConfigParser::parse(m_draft->document(), &config);
     TargetUploader uploader(config);
-    log(CredentialStore::redact(
-        ConfigJson::text(uploader.parseResponse(info).toJson()), CredentialStore::secretValues(config.request, { })));
+    auto result = uploader.parseResponse(info);
+    result.redactTestResult(CredentialStore::secretValues(config.request, {}));
+    log(ConfigJson::text(result.toJson()));
 }
 void TestController::setResponseBody(const QString& value)
 {

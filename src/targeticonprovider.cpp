@@ -62,21 +62,6 @@ bool isRemoteIconUrl(const QString &iconName)
     return url.isValid() && (url.scheme() == QLatin1StringView("http") || url.scheme() == QLatin1StringView("https"));
 }
 
-QUrl faviconUrlForTarget(const TargetDefinition &target)
-{
-    const QUrl requestUrl(target.target.request.url);
-    if (!requestUrl.isValid() || requestUrl.scheme().isEmpty() || requestUrl.host().isEmpty()) {
-        return {};
-    }
-
-    QUrl faviconUrl;
-    faviconUrl.setScheme(requestUrl.scheme());
-    faviconUrl.setHost(requestUrl.host());
-    faviconUrl.setPort(requestUrl.port());
-    faviconUrl.setPath(QStringLiteral("/favicon.ico"));
-    return faviconUrl;
-}
-
 QString cacheKeyForUrl(const QUrl &url)
 {
     return QString::fromLatin1(QCryptographicHash::hash(url.toString(QUrl::FullyEncoded).toUtf8(),
@@ -119,10 +104,11 @@ void TargetIconProvider::requestIcon(const TargetDefinition &target, QObject *co
     const QString local = localIconPath(iconName, userIconsPath(), systemIconsPath());
     if (!local.isEmpty() && !loadLabelPixmap(local).isNull()) { callback(QUrl::fromLocalFile(local).toString()); return; }
     const bool remote = isRemoteIconUrl(iconName);
-    const QUrl url = remote ? QUrl(iconName) : faviconUrlForTarget(target);
     QString fallback = !remote && QIcon::hasThemeIcon(iconName) ? iconName : QStringLiteral("image-x-generic");
     callback(fallback);
-    if (!url.isValid() || url.isEmpty()) return;
+    // Only explicit remote icons may contact a service before selection.
+    if (!remote) return;
+    const QUrl url(iconName);
     const QString key = cacheKeyForUrl(url);
     const QString cached = cacheFilePath(key, cacheSuffixForUrl(url));
     if (!loadLabelPixmap(cached).isNull()) { callback(QUrl::fromLocalFile(cached).toString()); return; }

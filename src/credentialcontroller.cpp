@@ -1,8 +1,9 @@
 #include "credentialcontroller.h"
 #include "targetconfigparser.h"
+#include "jsonutils.h"
 
 namespace {
-QStringList bindingPath(int mode, int location, const QString& field)
+QStringList bindingPath(const QJsonObject& document, int mode, int location, const QString& field)
 {
     if (mode < 0 || mode > 2 || location < 0 || location > 4 || (mode == 0 && field.isEmpty()))
         return { };
@@ -11,13 +12,30 @@ QStringList bindingPath(int mode, int location, const QString& field)
         path.append(QStringLiteral("headers"));
     else if (location == 1)
         path.append(QStringLiteral("query"));
-    else if (location == 2)
-        path.append({ QStringLiteral("body"), QStringLiteral("fields") });
-    else if (location == 3)
+    else if (location == 2 || location == 3)
         path.append({ QStringLiteral("body"), QStringLiteral("fields") });
     else
         path.append({ QStringLiteral("body"), QStringLiteral("value") });
     path.append(mode == 0 ? field : QStringLiteral("Authorization"));
+    const auto request = document.value(path.first()).toObject();
+    if (path.at(1) == QLatin1StringView("headers")) {
+        const auto headers = request.value(path.at(1)).toObject();
+        const auto name = path.last();
+        bool found = false;
+        for (auto it = headers.begin(); it != headers.end(); ++it) {
+            if (it.key().compare(name, Qt::CaseInsensitive) != 0) continue;
+            if (found) return {}; // Ambiguous header, repair the request first.
+            path.last() = it.key();
+            found = true;
+        }
+    } else if (location >= 2) {
+        const auto body = request.value(QStringLiteral("body")).toObject();
+        const auto type = body.value(QStringLiteral("type")).toString();
+        if ((location == 2 && type != QLatin1StringView("multipart"))
+            || (location == 3 && type != QLatin1StringView("form_urlencoded"))
+            || (location == 4 && (type != QLatin1StringView("json") || !body.value(QStringLiteral("value")).isObject())))
+            return {};
+    }
     return path;
 }
 }
@@ -96,15 +114,9 @@ void CredentialController::bind(int mode, int location, const QString& field, co
         emit changed();
         return;
     }
-    const auto request = m_draft->document().value(QStringLiteral("request")).toObject();
-    const auto body = request.value(QStringLiteral("body")).toObject();
-    const auto type = body.value(QStringLiteral("type")).toString();
-    if (mode == 0
-        && ((location == 2 && type != QLatin1StringView("multipart"))
-            || (location == 3 && type != QLatin1StringView("form_urlencoded"))
-            || (location == 4
-                && (type != QLatin1StringView("json") || !body.value(QStringLiteral("value")).isObject())))) {
-        m_message = tr("Choose a placement matching the request body format. JSON placement requires an object body.");
+    const auto path = bindingPath(m_draft->document(), mode, location, field);
+    if (path.isEmpty()) {
+        m_message = tr("Check for duplicate headers and choose a placement matching the request body. JSON placement requires an object.");
         emit changed();
         return;
     }
@@ -113,7 +125,6 @@ void CredentialController::bind(int mode, int location, const QString& field, co
         emit changed();
         return;
     }
-    const auto path = bindingPath(mode, location, field);
     QString reference = QStringLiteral("${WALLET:%1}").arg(key);
     QString value = secret;
     if (mode == 1)
@@ -171,9 +182,12 @@ void CredentialController::removeBinding(int mode, int location, const QString& 
         emit changed();
         return;
     }
-    const auto path = bindingPath(mode, location, field);
-    if (path.isEmpty())
+    const auto path = bindingPath(m_draft->document(), mode, location, field);
+    if (path.isEmpty() || ConfigJson::get(m_draft->document(), path).isUndefined()) {
+        m_message = tr("No unique request field matches that name and placement.");
+        emit changed();
         return;
+    }
     m_draft->removeField(path);
     m_message = tr("Request field removed from the draft. The stored credential is retained.");
     emit changed();

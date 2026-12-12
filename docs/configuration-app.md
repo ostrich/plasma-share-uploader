@@ -178,10 +178,16 @@ a captured response—run the parser or upload again as needed.
 Export excludes managed target directories even when reached through a directory
 symlink. Sensitive fields mixing literal text with credential references are
 redacted as a whole; complete references with optional `Bearer ` or `Basic `
-prefixes remain portable.
+prefixes remain portable. If a sensitive JSON field contains a number, boolean,
+array or object, the export preview flags the replacement as a string reference.
+Check the service's expected JSON type before reusing that export.
 
 Production sharing also redacts known secrets from errors and captured response
 metadata. The actual shared, thumbnail and deletion URLs remain usable.
+
+If a test fails before receiving an HTTP response, the Test page shows
+Diagnostics. In the response inspector, choose **No response — enter manually**
+to start a manual fixture with status 200.
 
 Captured responses are capped at 1 MiB, and diagnostic output/tree sizes are
 bounded. Known credential/environment values and recognized inline secrets are

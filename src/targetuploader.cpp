@@ -56,7 +56,7 @@ UploadResponseInfo buildResponseInfo(QNetworkReply* reply, const QString& respon
 
     info.statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     info.reasonPhrase = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
-    info.responseUrl = reply->url().toString();
+    info.responseUrl = reply->url().toString(QUrl::FullyEncoded);
 
     const QList<QByteArray> rawHeaders = reply->rawHeaderList();
     for (const QByteArray& headerName : rawHeaders) {
@@ -113,10 +113,15 @@ QString extractConfiguredValue(
 
     if (config.type == ResponseExtractorType::RedirectUrl) {
         const QVariant redirectTarget = reply->attribute(QNetworkRequest::RedirectionTargetAttribute);
-        if (redirectTarget.isValid()) {
-            return reply->url().resolved(redirectTarget.toUrl()).toString();
-        }
-        return reply->url().toString();
+        const auto location = redirectTarget.toUrl();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status < 300 || status >= 400 || !location.isValid() || location.isEmpty())
+            return {};
+        // Fragment-only redirects inherit the authenticated request query.
+        const auto destination = reply->url().resolved(location);
+        if (destination.matches(reply->url(), QUrl::RemoveFragment))
+            return {};
+        return destination.toString(QUrl::FullyEncoded);
     }
 
     if (config.type == ResponseExtractorType::XmlPath) {
@@ -139,6 +144,8 @@ QString extractErrorMessage(const ParsedResponseConfig& responseConfig, QNetwork
 
 QJsonObject UploadResponseInfo::toJson() const
 {
+    if (omitted)
+        return {{QStringLiteral("statusCode"), statusCode}, {QStringLiteral("metadataOmitted"), true}};
     return QJsonObject {
         { QStringLiteral("statusCode"), statusCode },
         { QStringLiteral("reasonPhrase"), reasonPhrase },
@@ -146,6 +153,37 @@ QJsonObject UploadResponseInfo::toJson() const
         { QStringLiteral("headers"), headers },
         { QStringLiteral("responseText"), responseText },
     };
+}
+
+void UploadResult::redactDiagnostics(const QStringList& secrets)
+{
+    errorMessage = CredentialStore::redact(errorMessage, secrets);
+    responseInfo.responseText = CredentialStore::redact(responseInfo.responseText, secrets).left(kResponseLimit);
+    QUrl endpoint(responseInfo.responseUrl);
+    if (endpoint.isValid() && endpoint.hasQuery()) {
+        QUrlQuery query(endpoint);
+        auto items = query.queryItems(QUrl::FullyEncoded);
+        for (auto& item : items) {
+            if (CredentialStore::sensitiveField(QUrl::fromPercentEncoding(item.first.toUtf8())))
+                item.second = QStringLiteral("[redacted]");
+        }
+        query.setQueryItems(items);
+        endpoint.setQuery(query);
+        responseInfo.responseUrl = endpoint.toString(QUrl::FullyEncoded);
+    }
+    responseInfo.responseUrl = CredentialStore::redact(responseInfo.responseUrl, secrets);
+    responseInfo.reasonPhrase = CredentialStore::redact(responseInfo.reasonPhrase, secrets);
+    for (auto it = responseInfo.headers.begin(); it != responseInfo.headers.end(); ++it)
+        it.value() = it.key().compare(QStringLiteral("set-cookie"), Qt::CaseInsensitive) == 0
+            ? QStringLiteral("[redacted]") : CredentialStore::redact(it.value().toString(), secrets);
+}
+
+void UploadResult::redactTestResult(const QStringList& secrets)
+{
+    redactDiagnostics(secrets);
+    url = CredentialStore::redact(url, secrets);
+    thumbnailUrl = CredentialStore::redact(thumbnailUrl, secrets);
+    deletionUrl = CredentialStore::redact(deletionUrl, secrets);
 }
 
 QJsonObject UploadResult::toJson() const
@@ -390,7 +428,9 @@ UploadResult TargetUploader::parseReply(QNetworkReply* reply) const
     if (result.url.isEmpty() || !validUrl(result.url)) {
         result.errorMessage = extractConfiguredValue(m_targetConfig.response.error, reply, body, responseText);
         if (result.errorMessage.isEmpty())
-            result.errorMessage = QStringLiteral("Response URL must be an absolute HTTP or HTTPS URL.");
+            result.errorMessage = m_targetConfig.response.success.type == ResponseExtractorType::RedirectUrl
+                ? QStringLiteral("Expected an HTTP redirect to a different HTTP or HTTPS URL.")
+                : QStringLiteral("Response URL must be an absolute HTTP or HTTPS URL.");
         result.url.clear();
         return result;
     }

@@ -15,6 +15,8 @@
 #include <QScopeGuard>
 #include <QTimer>
 #include <QtTest>
+#include <sys/stat.h>
+#include <unistd.h>
 
 class MemoryCredentials final : public CredentialStore {
 public:
@@ -99,6 +101,10 @@ private slots:
     void listResetExposesOldDataBeforeReplacement();
     void managerPresetAndDraftActions();
     void reviewRegressionCases();
+    void credentialFieldsRespectPlacementAndCase();
+    void redactStructuredSecretsAndEncodedQueries();
+    void targetFileBoundaries();
+    void relativeLinksKeepDestination();
     void productionDiagnosticsAreRedacted();
     void runnerReplacementSurvivesSignals_data();
     void runnerReplacementSurvivesSignals();
@@ -903,6 +909,127 @@ void TargetManagerTest::resettingPreviewRemovesOwnedFiles()
     controller.reset();
     QVERIFY(controller.preview().isEmpty());
     QVERIFY(!QFileInfo::exists(second));
+}
+
+void TargetManagerTest::credentialFieldsRespectPlacementAndCase()
+{
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    server.enqueueResponse({200, "OK", "text/plain", {}, "https://files.example/result"});
+    TargetDraft draft;
+    draft.load(QJsonDocument(target(server.url())).toJson());
+    MemoryCredentials credentials;
+    CredentialController panel(&draft, &credentials);
+    const QStringList headers {QStringLiteral("request"), QStringLiteral("headers")};
+    draft.setField(headers, QJsonObject{{QStringLiteral("authorization"), QStringLiteral("old")}});
+    panel.bind(1, 0, {}, QStringLiteral("demo"), QStringLiteral("fresh"), {}, true);
+    QTRY_VERIFY(!panel.busy());
+    const auto updated = ConfigJson::get(draft.document(), headers).toObject();
+    QCOMPARE(updated.size(), 1);
+    QCOMPARE(updated.value(QStringLiteral("authorization")).toString(), QStringLiteral("Bearer ${WALLET:demo}"));
+    UploadTestRunner runner(nullptr, &credentials);
+    runner.start(draft.document(), {}, false);
+    QTRY_VERIFY(!runner.busy());
+    QCOMPARE(server.requests().size(), 1);
+    QCOMPARE(server.requests().first().headers.value("authorization"), QByteArray("Bearer fresh"));
+    panel.removeBinding(1, 0, {});
+    QVERIFY(ConfigJson::get(draft.document(), headers).toObject().isEmpty());
+    draft.setField(headers, QJsonObject{{QStringLiteral("Authorization"), QStringLiteral("a")},
+        {QStringLiteral("authorization"), QStringLiteral("b")}});
+    QVERIFY(!draft.problems().isEmpty());
+    draft.removeField(headers);
+    draft.setBodyType(QStringLiteral("json"));
+    for (const auto& text : {QStringLiteral("null"), QStringLiteral("\"abc\""), QStringLiteral("[1,2]")}) {
+        draft.setJsonBody(text);
+        QVERIFY(draft.problems().isEmpty());
+        const auto before = draft.bytes();
+        panel.removeBinding(0, 4, QStringLiteral("0"));
+        panel.removeBinding(0, 2, QStringLiteral("token"));
+        QCOMPARE(draft.bytes(), before);
+    }
+}
+
+void TargetManagerTest::redactStructuredSecretsAndEncodedQueries()
+{
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    server.enqueueResponse({200, "phrase-secret", "text/plain", {},
+        "https://example.test/result"});
+    TargetDraft draft;
+    draft.load(QJsonDocument(target(server.url())).toJson());
+    draft.setBodyType(QStringLiteral("json"));
+    draft.setJsonBody(QStringLiteral(R"({"password":123456,"tokens":["phrase-secret",{"nested":"nested-secret"}]})"));
+    draft.setField({QStringLiteral("request"), QStringLiteral("query"), QStringLiteral("token")},
+        QStringLiteral("${WALLET:test}"));
+    QVERIFY(draft.problems().isEmpty());
+    QStringList replaced;
+    const auto exported = QJsonDocument(TargetFileStore::portable(draft.document(), &replaced)).toJson();
+    QCOMPARE(replaced.size(), 2);
+    ParsedTargetConfig parsed;
+    QVERIFY(TargetConfigParser::parse(draft.document(), &parsed));
+    const auto secrets = CredentialStore::secretValues(parsed.request, {});
+    for (const auto& value : {QStringLiteral("123456"), QStringLiteral("phrase-secret"), QStringLiteral("nested-secret")}) {
+        QVERIFY(!exported.contains(value.toUtf8()));
+        QVERIFY(secrets.contains(value));
+    }
+    QCOMPARE(CredentialStore::redact(QStringLiteral("eee"), {QStringLiteral("e")}), QStringLiteral("[redacted]"));
+    MemoryCredentials credentials;
+    credentials.values.insert(QStringLiteral("test"), QStringLiteral("alpha beta/xyz"));
+    TestController controller(&draft, &credentials);
+    controller.start(false);
+    QTRY_VERIFY(!controller.busy());
+    QCOMPARE(controller.status(), 200);
+    QCOMPARE(server.requests().size(), 1);
+    QVERIFY(server.requests().first().path.contains("alpha%20beta%2Fxyz"));
+    QVERIFY(!controller.diagnostics().contains(QStringLiteral("phrase-secret")));
+    QVERIFY(!controller.diagnostics().contains(QStringLiteral("nested-secret")));
+    QVERIFY(!controller.diagnostics().contains(QStringLiteral("123456")));
+    QVERIFY(!controller.diagnostics().contains(QStringLiteral("alpha")));
+    server.close();
+    controller.start(false);
+    QTRY_VERIFY(!controller.busy());
+    QCOMPARE(controller.status(), 0);
+    QVERIFY(!controller.diagnostics().contains(QStringLiteral("alpha")));
+}
+
+void TargetManagerTest::targetFileBoundaries()
+{
+    QTemporaryDir active, presets;
+    const auto pipe = active.filePath(QStringLiteral("pipe.json"));
+    QCOMPARE(::mkfifo(QFile::encodeName(pipe).constData(), 0600), 0);
+    const auto large = active.filePath(QStringLiteral("large.json"));
+    writeBytes(large, QByteArray(TargetRegistry::maxTargetBytes + 1, 'x'));
+    TargetFileStore store(presets.path(), active.path());
+    const auto entries = store.entries();
+    QCOMPARE(entries.size(), 2);
+    TargetManagerController manager(presets.path(), active.path());
+    QSignalSpy errors(&manager, &TargetManagerController::error);
+    for (const auto& entry : entries) {
+        QVERIFY(!entry.problems.isEmpty());
+        QVERIFY(entry.bytes.isEmpty());
+        QCOMPARE(TargetFileStore::revision(entry.path), entry.revision);
+        manager.importFile(QUrl::fromLocalFile(entry.path));
+        QVERIFY(!store.save(entry.path, QJsonDocument(target()).toJson(), entry.revision).isEmpty());
+    }
+    QCOMPARE(errors.size(), 2);
+}
+
+void TargetManagerTest::relativeLinksKeepDestination()
+{
+    QTemporaryDir root, presets;
+    const auto active = root.filePath(QStringLiteral("targets"));
+    QVERIFY(QDir().mkpath(active));
+    const auto source = root.filePath(QStringLiteral("custom.json"));
+    writeBytes(source, QJsonDocument(target()).toJson());
+    const auto link = active + QStringLiteral("/custom.json");
+    QCOMPARE(::symlink("../custom.json", QFile::encodeName(link).constData()), 0);
+    TargetFileStore store(presets.path(), active);
+    const auto disabled = active + QStringLiteral("/disabled/custom.json");
+    QVERIFY(store.setEnabled(store.read(link, TargetFileStore::Kind::Active), false).isEmpty());
+    QVERIFY(QFileInfo(disabled).isSymLink());
+    QCOMPARE(QFileInfo(disabled).canonicalFilePath(), source);
+    QVERIFY(store.setEnabled(store.read(disabled, TargetFileStore::Kind::Disabled), true).isEmpty());
+    QCOMPARE(QFileInfo(link).canonicalFilePath(), source);
 }
 
 void TargetManagerTest::reviewRegressionCases()

@@ -108,7 +108,7 @@ private slots:
         server.enqueueResponse({ 200, "OK", "image/png", { }, tinyPng() });
         QTemporaryDir files;
         auto object = rawTarget(server.url());
-        object.insert(QStringLiteral("icon"), server.url(QStringLiteral("/icon.png")).toString());
+        object.insert(QStringLiteral("icon"), QStringLiteral("image-x-generic"));
         TargetDefinition definition;
         QVERIFY(TargetConfigParser::parse(object, &definition.target));
         TargetIconProvider provider(nullptr, files.filePath(QStringLiteral("system")),
@@ -116,7 +116,13 @@ private slots:
         QObject consumer;
         QStringList sources;
         provider.requestIcon(definition, &consumer, [&](const QString& source) { sources.append(source); });
+        QCOMPARE(sources.size(), 1);
+        sources.clear();
+        object.insert(QStringLiteral("icon"), server.url(QStringLiteral("/icon.png")).toString());
+        QVERIFY(TargetConfigParser::parse(object, &definition.target));
+        provider.requestIcon(definition, &consumer, [&](const QString& source) { sources.append(source); });
         QTRY_COMPARE(sources.size(), 2);
+        QCOMPARE(server.requests().first().path, QByteArray("/icon.png"));
         QVERIFY(QUrl(sources.last()).isLocalFile());
         QCOMPARE(server.requests().size(), 1);
         sources.clear();

@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 
 namespace {
 const QRegularExpression kPlaceholderPattern(QStringLiteral(R"(\$\{([A-Z_]+)\})"));
@@ -147,6 +148,14 @@ bool TargetRequestConfigParser::parse(
     ok = parseStringMap(targetId, request.value(QStringLiteral("headers")), QStringLiteral("request.headers"),
              requestPath + QStringLiteral("/headers"), &local.headers, diagnostics)
         && ok;
+    QSet<QString> names;
+    for (auto it = local.headers.cbegin(); it != local.headers.cend(); ++it) {
+        const auto name = it.key().toLower();
+        if (names.contains(name))
+            ok = TargetFormat::problem(diagnostics, QStringLiteral("/request/headers"),
+                QStringLiteral("Duplicate HTTP header '%1'. Header names are case-insensitive.").arg(it.key()));
+        names.insert(name);
+    }
     ok = parseStringMap(targetId, request.value(QStringLiteral("query")), QStringLiteral("request.query"),
              requestPath + QStringLiteral("/query"), &local.query, diagnostics)
         && ok;

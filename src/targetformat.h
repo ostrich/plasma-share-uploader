@@ -38,6 +38,14 @@ inline bool removed(const QJsonObject& object, std::initializer_list<const char*
     }
     return ok;
 }
+inline bool mimeMatchesPattern(const QString& type, const QString& pattern)
+{
+    if (pattern == QLatin1StringView("*/*"))
+        return true;
+    if (pattern.endsWith(QLatin1StringView("/*")))
+        return QStringView(type).startsWith(QStringView(pattern).chopped(1), Qt::CaseInsensitive);
+    return type.compare(pattern, Qt::CaseInsensitive) == 0;
+}
 inline bool mimePattern(const QString& value)
 {
     static const QRegularExpression pattern(

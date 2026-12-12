@@ -22,6 +22,9 @@ class ShareJobTest final : public QObject {
 
 private slots:
     void noLocalFilesFails();
+    void preservesExactNamesAndRejectsPartialSelection();
+    void redirectDoesNotPublishRequestCredentials();
+    void limitsBatchDiagnostics();
     void rejectsOversizedResponses();
     void stagingCanBeCancelled();
     void uploadsMultipleFilesSequentiallyAndUpdatesClipboard();
@@ -36,6 +39,86 @@ private slots:
     void destroyingPreprocessingRemovesAllCopies();
     void pickerCancellationFinishesAfterStartReturns();
 };
+
+void ShareJobTest::preservesExactNamesAndRejectsPartialSelection()
+{
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    QTemporaryDir dir;
+    writeTempFile(dir, QStringLiteral("sample"), "wrong");
+    const auto path = writeTempFile(dir, QStringLiteral("sample "), "right");
+    for (bool mixed : {true, false}) {
+        QJsonArray urls { QUrl::fromLocalFile(path).toString() };
+        if (mixed) urls.append(QStringLiteral("https://example.invalid/remote"));
+        else server.enqueueResponse({200, "OK", "text/plain", {}, "https://files.example/shared"});
+        ShareJob job(QJsonDocument(rawTarget(server.url())).toJson());
+        job.setAutoDelete(false);
+        job.setData({{QStringLiteral("urls"), urls}, {QStringLiteral("url"), path}});
+        QSignalSpy done(&job, &KJob::result);
+        job.start();
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(job.error() != 0, mixed);
+        QCOMPARE(server.requests().size(), mixed ? 0 : 1);
+    }
+    QCOMPARE(server.requests().first().body, QByteArray("right"));
+}
+
+void ShareJobTest::redirectDoesNotPublishRequestCredentials()
+{
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    server.enqueueResponse({200, "OK", "text/plain", {}, {}});
+    QTemporaryDir dir;
+    const auto path = writeTempFile(dir, QStringLiteral("input"), "body");
+    auto config = rawTarget(server.url(QStringLiteral("/upload")));
+    auto request = config.value(QStringLiteral("request")).toObject();
+    request.insert(QStringLiteral("query"), QJsonObject{{QStringLiteral("token"), QStringLiteral("private-value")}});
+    config.insert(QStringLiteral("request"), request);
+    config.insert(QStringLiteral("response"), QJsonObject{{QStringLiteral("url"),
+        QJsonObject{{QStringLiteral("type"), QStringLiteral("redirect_url")}}}});
+    QApplication::clipboard()->setText(QStringLiteral("unchanged"));
+    ShareJob job(QJsonDocument(config).toJson());
+    job.setAutoDelete(false);
+    job.setData({{QStringLiteral("url"), path}});
+    QSignalSpy done(&job, &KJob::result);
+    job.start();
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(server.requests().size(), 1);
+    QVERIFY(job.error());
+    QVERIFY(!QJsonDocument(job.output()).toJson().contains("private-value"));
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("unchanged"));
+}
+
+void ShareJobTest::limitsBatchDiagnostics()
+{
+    HttpCaptureServer server;
+    QVERIFY(server.start());
+    QTemporaryDir dir;
+    const auto path = writeTempFile(dir, QStringLiteral("input"), "body");
+    auto config = rawTarget(server.url());
+    config.insert(QStringLiteral("response"), QJsonObject{{QStringLiteral("url"),
+        QJsonObject{{QStringLiteral("type"), QStringLiteral("header")}, {QStringLiteral("name"), QStringLiteral("X-Link")}}}});
+    QJsonArray files;
+    for (int i = 0; i < 5; ++i) {
+        files.append(path);
+        server.enqueueResponse({200, "OK", "text/plain", {{"X-Link", "https://files.example/" + QByteArray::number(i)}},
+            QByteArray(900 * 1024, 'x')});
+    }
+    ShareJob job(QJsonDocument(config).toJson());
+    job.setAutoDelete(false);
+    job.setData({{QStringLiteral("urls"), files}});
+    QSignalSpy done(&job, &KJob::result);
+    job.start();
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(job.error(), 0);
+    QCOMPARE(job.output().value(QStringLiteral("urls")).toArray().size(), 5);
+    const auto results = job.output().value(QStringLiteral("results")).toArray();
+    const auto last = results.last().toObject().value(QStringLiteral("response")).toObject();
+    QCOMPARE(last.value(QStringLiteral("statusCode")).toInt(), 200);
+    QVERIFY(last.value(QStringLiteral("metadataOmitted")).toBool());
+    QVERIFY(!last.contains(QStringLiteral("responseText")));
+    QVERIFY(results.first().toObject().value(QStringLiteral("response")).toObject().contains(QStringLiteral("responseText")));
+}
 
 void ShareJobTest::noLocalFilesFails()
 {

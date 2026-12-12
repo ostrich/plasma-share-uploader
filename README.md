@@ -17,6 +17,9 @@ After installing, restart Dolphin or Gwenview, then:
 2. Open **Share → Upload To…** and choose a target.
 3. The resulting links are copied to the clipboard when the uploads finish.
 
+Select existing local files. If a selection mixes local files with missing files,
+directories or remote URLs, the job stops before uploading anything.
+
 Input files are opened immediately and copied in a background worker. Hosts that
 expose job progress and cancellation can cancel staging or an active upload.
 Cancellation retains links for files already uploaded; it cannot undo a remote upload.
@@ -87,7 +90,7 @@ automatic conversion. See the [changelog](CHANGELOG.md) for release details.
 
 The settings app manages files in `~/.config/plasma-share-uploader/targets/`
 (or `$XDG_CONFIG_HOME/plasma-share-uploader/targets/`). Only top-level `*.json`
-entries are active:
+entries are active. Definitions must resolve to regular files of at most 4 MiB.
 
 - **Symlinks** enable packaged presets and receive package updates.
 - **Regular files** are independent custom definitions.

@@ -382,6 +382,22 @@ Item {
             mouseClick(item("saveTarget"));
             tryCompare(Fixture.manager, "dirty", false);
         }
+        function test_failedConnectionShowsDiagnostics() {
+            Fixture.startServer();
+            Fixture.stopServer();
+            tab(6);
+            mouseClick(item("uploadTestFile"));
+            tryCompare(Fixture.manager.test, "status", 0);
+            tryCompare(Fixture.manager.test, "busy", false);
+            const results = item("testResults");
+            compare(results.currentIndex, 1);
+            mouseClick(results.itemAt(0));
+            const manual = item("manualFixture");
+            tryCompare(manual, "visible", true);
+            mouseClick(manual);
+            compare(Fixture.manager.test.status, 200);
+            tryCompare(manual, "visible", false);
+        }
         function test_uploadThroughButton() {
             Fixture.startServer();
             tab(6);

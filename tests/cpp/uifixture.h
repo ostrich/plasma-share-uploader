@@ -21,6 +21,7 @@ public:
     Q_INVOKABLE bool screenshot(QQuickWindow* window, const QString& name);
     Q_INVOKABLE bool redIcon(QQuickWindow* window);
     Q_INVOKABLE void startServer();
+    Q_INVOKABLE void stopServer() { if (m_server) m_server->close(); }
     Q_INVOKABLE int requestCount() const;
     Q_INVOKABLE void clear();
     Q_INVOKABLE QUrl transferFile() const;

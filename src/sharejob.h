@@ -52,6 +52,7 @@ private:
     // Finished is terminal, including errors and picker cancellation.
     enum class Phase { Idle, Staging, SelectingTarget, ResolvingCredentials, Preprocessing, Uploading, Finished };
     Phase m_phase = Phase::Idle;
+    qsizetype m_metadataRemaining = 4 * 1024 * 1024;
     int m_nextIndex = 0;
     QNetworkAccessManager m_network;
     CredentialStore *m_credentials;

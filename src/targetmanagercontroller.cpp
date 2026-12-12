@@ -393,17 +393,17 @@ void TargetManagerController::importFile(const QUrl& url)
 {
     if (!url.isLocalFile() || m_test.busy())
         return;
-    QFile file(url.toLocalFile());
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024) {
-        emit error(tr("Cannot read target, or it exceeds 4 MiB."));
-        return;
-    }
+    const auto path = url.toLocalFile();
     TargetFileStore::Entry entry;
     entry.kind = TargetFileStore::Kind::Disabled;
-    entry.bytes = file.readAll();
+    const auto errorText = TargetRegistry::readFile(path, entry.bytes);
+    if (!errorText.isEmpty()) {
+        emit error(errorText);
+        return;
+    }
     entry.object = QJsonDocument::fromJson(entry.bytes).object();
     const auto id
-        = m_store.uniqueId(entry.object.value(QStringLiteral("id")).toString(QFileInfo(file).completeBaseName()));
+        = m_store.uniqueId(entry.object.value(QStringLiteral("id")).toString(QFileInfo(path).completeBaseName()));
     if (!entry.object.isEmpty()) {
         entry.object.insert(QStringLiteral("id"), id);
         entry.bytes = QJsonDocument(entry.object).toJson();

@@ -82,6 +82,7 @@ PageScrollView {
         }
         TabBar {
             id: results
+            objectName: "testResults"
 
             Layout.fillWidth: true
 
@@ -119,12 +120,19 @@ PageScrollView {
                         text: qsTr("HTTP status")
                         textFormat: Text.PlainText
                     }
+                    Button {
+                        objectName: "manualFixture"
+                        visible: root.controller.status === 0
+                        text: qsTr("No response — enter manually")
+                        onClicked: root.controller.status = 200
+                    }
                     SpinBox {
+                        visible: root.controller.status !== 0
                         editable: true
                         from: 100
                         live: true
                         to: 599
-                        value: root.controller.status
+                        value: root.controller.status || 200
 
                         onValueModified: root.controller.status = value
                     }
@@ -236,7 +244,7 @@ PageScrollView {
         }
         Connections {
             function onCaptureCompleted() {
-                results.currentIndex = 0;
+                results.currentIndex = root.controller.status === 0 ? 1 : 0;
             }
             function onResponseChanged() {
                 Qt.callLater(function () {

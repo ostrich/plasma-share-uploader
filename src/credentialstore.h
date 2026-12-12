@@ -22,5 +22,6 @@ public:
     static QStringList missingEnvironment(const ParsedRequestConfig &request);
     static QStringList secretValues(const ParsedRequestConfig &request, const Values &walletValues);
     static QString redact(QString text, const QStringList &secrets);
+    static bool sensitiveField(const QString& name);
     static bool validKey(const QString &key);
 };
