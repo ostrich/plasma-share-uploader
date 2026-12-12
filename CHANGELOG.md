@@ -8,6 +8,8 @@
   when enabling or disabling it.
 - Protect incomplete edits, detect external file changes, and confirm shared
   KWallet updates before replacing a secret.
+- Restore the saved Authorization mode when switching targets. Switching between
+  API key and Bearer token updates the draft for an existing wallet binding.
 - Show the upload destination, clear the sample when switching targets, and
   invalidate prepared previews when inputs change. Show extraction failures
   even when the server returns HTTP 200.

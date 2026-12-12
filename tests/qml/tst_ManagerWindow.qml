@@ -107,6 +107,30 @@ Item {
             verify(!item("duplicateTarget").visible);
             verify(!manager.actions.showCustomize);
         }
+        function test_credentialModeEditsExistingAuthorization() {
+            const manager = Fixture.manager;
+            const path = ["request", "headers", "authorization"];
+            const reference = "${WALLET:demo.api}";
+            manager.draft.setValue(path, reference);
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
+            tab(2);
+            const mode = item("credentialMode");
+            compare(mode.currentIndex, 0);
+            mode.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            compare(manager.draft.stringValue(path), "Bearer " + reference);
+            verify(item("saveTarget").enabled);
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
+            compare(JSON.parse(Fixture.saved("a-valid.json")).request.headers.authorization, "Bearer " + reference);
+            manager.request("select", Fixture.path("b-fields.json"));
+            manager.request("select", Fixture.path("a-valid.json"));
+            compare(mode.currentIndex, 1);
+            mode.forceActiveFocus();
+            keyClick(Qt.Key_Up);
+            compare(manager.draft.stringValue(path), reference);
+        }
         function test_credentialConfirmation() {
             const manager = Fixture.manager;
             manager.request("new");

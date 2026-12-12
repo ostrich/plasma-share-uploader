@@ -114,6 +114,10 @@ Forgetting a name affects every target using it.
 
 API keys can be placed in a header, query parameter, multipart field, URL encoded
 form field, or JSON object field. The body placement must match the request type.
+When the selected wallet key is already bound to the Authorization header,
+switching between **API key** and **Bearer token** with the secret box empty
+updates the draft directly. Click **Save** to keep the change. For a new
+binding, click **Use existing credential** before saving.
 Bearer and basic helpers start with the Authorization header. Basic auth stores
 the base64-encoded `username:password` value in KWallet and adds the `Basic ` prefix
 in JSON. A reused basic credential must already contain that encoded value.

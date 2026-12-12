@@ -10,14 +10,26 @@ FormPage {
     required property TargetDraft draft
     readonly property bool writable: draft.editable && draft.hasObject && !draft.formErrors && !controller.busy
 
+    // Only reuse an unambiguous Authorization binding for the selected wallet key.
+    function authorizationBinding() {
+        const headers = draft.document.request?.headers ?? {};
+        const names = Object.keys(headers).filter(name => name.toLowerCase() === "authorization");
+        if (names.length !== 1)
+            return null;
+        const name = names[0];
+        const reference = "${WALLET:" + key.text + "}";
+        const index = [reference, "Bearer " + reference, "Basic " + reference].indexOf(headers[name]);
+        return index < 0 ? null : { name, reference, index };
+    }
+
     function resetInputs() {
         secret.clear();
         username.clear();
-        mode.currentIndex = 0;
         location.currentIndex = 0;
         field.text = "Authorization";
         key.manual = false;
         key.text = controller.suggestedKey;
+        mode.currentIndex = authorizationBinding()?.index ?? 0;
     }
 
     Component.onCompleted: resetInputs()
@@ -56,12 +68,20 @@ FormPage {
     }
     ComboBox {
         id: mode
+        objectName: "credentialMode"
 
         Layout.fillWidth: true
         enabled: root.writable
         model: [qsTr("API key"), qsTr("Bearer token"), qsTr("Basic authentication")]
 
         onActivated: {
+            const binding = root.authorizationBinding();
+            // Basic credentials store an encoded username/password and cannot be converted here.
+            if (binding && binding.index < 2 && currentIndex < 2 && location.currentIndex === 0
+                    && field.text.toLowerCase() === "authorization" && !secret.text.length) {
+                root.draft.setValue(["request", "headers", binding.name],
+                                    (currentIndex === 1 ? "Bearer " : "") + binding.reference);
+            }
             if (currentIndex > 0) {
                 location.currentIndex = 0;
                 field.text = "Authorization";
