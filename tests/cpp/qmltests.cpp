@@ -4,6 +4,7 @@
 #include "httpcaptureserver.h"
 #include "testutils.h"
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QInputMethodEvent>
@@ -42,7 +43,12 @@ void UiFixture::reset()
         QStringLiteral("A very long name ").repeated(30) + QStringLiteral("\n<br>second line"));
     write(QStringLiteral("c-long.json"), QJsonDocument(target).toJson());
     write(QStringLiteral("d-json.json"), QByteArray("{broken"));
-    m_manager = std::make_unique<TargetManagerController>(m_files->filePath(QStringLiteral("presets")), active);
+    const auto presets = m_files->filePath(QStringLiteral("presets"));
+    QDir().mkpath(presets + QStringLiteral("/examples"));
+    const QString sample = QStringLiteral(IMSHARE_TEST_SOURCE_DIR "/../targets/catbox.json");
+    QFile::copy(sample, presets + QStringLiteral("/catbox.json"));
+    QFile::copy(sample, presets + QStringLiteral("/examples/template.json"));
+    m_manager = std::make_unique<TargetManagerController>(presets, active);
     emit changed();
 }
 
@@ -83,6 +89,18 @@ bool UiFixture::screenshot(QQuickWindow* window, const QString& name)
         return true;
     QDir().mkpath(directory);
     return window && window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png")));
+}
+
+QString UiFixture::footerDigest(QQuickWindow* window, QQuickItem* editor)
+{
+    const auto image = window->grabWindow();
+    const auto bottom = editor->mapToScene(QPointF(0, editor->height())).y();
+    const int top = qCeil(bottom * image.height() / window->height());
+    if (image.isNull() || top <= 0 || top >= image.height())
+        return {};
+    const auto footer = image.copy(0, top, image.width(), image.height() - top);
+    const QByteArrayView pixels(reinterpret_cast<const char*>(footer.constBits()), footer.sizeInBytes());
+    return QString::fromLatin1(QCryptographicHash::hash(pixels, QCryptographicHash::Sha256).toHex());
 }
 
 bool UiFixture::redIcon(QQuickWindow* window)

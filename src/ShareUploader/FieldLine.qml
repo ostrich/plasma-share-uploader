@@ -13,6 +13,7 @@ TextField {
 
     Layout.fillWidth: true
     Layout.minimumWidth: 80
+    readOnly: !draft.editable || !draft.hasObject
     objectName: path.join(".")
     text: typeof fieldValue === "string" ? fieldValue : fallback
 

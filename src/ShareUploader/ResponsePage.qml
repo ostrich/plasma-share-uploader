@@ -7,8 +7,6 @@ PageScrollView {
 
     required property TargetDraft draft
 
-    enabled: draft.editable && draft.hasObject
-
     ColumnLayout {
         spacing: 24
         width: root.availableWidth

@@ -10,7 +10,8 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
-        text: qsTr("Advanced JSON edits update the forms. Unknown fields are preserved. Save explicitly to apply changes.")
+        text: root.draft.formErrors ? qsTr("JSON is read-only until you finish incomplete entries. Use Details to find them.")
+            : qsTr("Advanced JSON edits update the forms. Unknown fields are preserved. Save explicitly to apply changes.")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
@@ -24,7 +25,7 @@ ColumnLayout {
 
             font.family: "monospace"
             objectName: "targetJson"
-            readOnly: !root.draft.editable
+            readOnly: !root.draft.editable || root.draft.formErrors
             text: root.draft.rawText
             wrapMode: TextEdit.NoWrap
 

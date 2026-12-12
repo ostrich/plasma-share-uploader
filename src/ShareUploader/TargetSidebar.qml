@@ -70,7 +70,7 @@ ColumnLayout {
                     Accessible.name: targetName + ", " + targetState + (targetProblems.length ? ", " + qsTr("Needs attention") : "")
                     ToolTip.text: targetName + "\n" + targetState + (targetProblems.length ? "\n" + targetProblems.join("\n") : "")
                     ToolTip.visible: hovered
-                    height: 58
+                    height: Math.max(58, entryContent.implicitHeight + 12)
                     highlighted: root.controller.selectedPath === targetPath
                     width: ListView.view.width
 
@@ -80,6 +80,7 @@ ColumnLayout {
                     }
 
                     RowLayout {
+                        id: entryContent
                         anchors.fill: parent
                         anchors.margins: 6
                         spacing: 8
@@ -141,6 +142,7 @@ ColumnLayout {
         }
     }
     Button {
+        Layout.fillWidth: true
         text: qsTr("Add Target…")
 
         onClicked: addMenu.open()

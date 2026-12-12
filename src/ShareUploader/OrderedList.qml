@@ -10,12 +10,14 @@ ColumnLayout {
     property alias currentIndex: list.currentIndex
     required property var newValue
     required property string removeText
+    property FormPage formPage
     required property JsonRowsModel rows
 
     Layout.fillWidth: true
 
     Frame {
         id: listFrame
+        opacity: !root.formPage || root.formPage.inView(root.y + y, height) ? 1 : 0
 
         Layout.fillWidth: true
         Layout.preferredHeight: 100
@@ -51,6 +53,7 @@ ColumnLayout {
         }
     }
     RowLayout {
+        enabled: root.rows.draft.editable && root.rows.draft.hasObject
         Button {
             objectName: root.objectName + ".add"
             text: root.addText

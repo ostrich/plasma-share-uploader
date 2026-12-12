@@ -32,7 +32,7 @@ void TargetDraft::load(const QByteArray& bytes)
 }
 void TargetDraft::setRawText(const QString& text)
 {
-    if (!m_editable || text.toUtf8() == m_bytes)
+    if (!m_editable || hasFormErrors() || text.toUtf8() == m_bytes)
         return;
     load(text.toUtf8());
     emit edited();

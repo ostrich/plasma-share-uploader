@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
 
+    property FormPage formPage
     required property JsonRowsModel rows
     property bool writable: true
 
@@ -27,6 +28,7 @@ ColumnLayout {
     }
     Frame {
         id: tableFrame
+        opacity: !root.formPage || root.formPage.inView(root.y + y, height) ? 1 : 0
 
         Layout.fillWidth: true
         Layout.preferredHeight: 112
@@ -45,6 +47,7 @@ ColumnLayout {
                 id: grid
 
                 boundsBehavior: Flickable.StopAtBounds
+                cacheBuffer: 0
                 currentIndex: -1
                 model: root.rows
                 objectName: root.objectName + ".rows"

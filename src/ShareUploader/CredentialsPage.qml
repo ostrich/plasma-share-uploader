@@ -13,12 +13,20 @@ FormPage {
     function resetInputs() {
         secret.clear();
         username.clear();
+        mode.currentIndex = 0;
+        location.currentIndex = 0;
+        field.text = "Authorization";
+        key.manual = false;
         key.text = controller.suggestedKey;
     }
 
     Component.onCompleted: resetInputs()
 
     Connections {
+        function onChanged() {
+            if (!key.manual)
+                key.text = root.controller.suggestedKey;
+        }
         function onClearSecret() {
             secret.clear();
         }
@@ -89,6 +97,10 @@ FormPage {
     TextField {
         id: key
 
+        property bool manual: false
+        objectName: "credentialKey"
+        onTextEdited: manual = true
+
         Layout.fillWidth: true
         enabled: root.writable
     }
@@ -121,9 +133,10 @@ FormPage {
         enabled: root.writable
 
         Button {
-            text: qsTr("Store secret and use")
-
-            onClicked: root.controller.bind(mode.currentIndex, location.currentIndex, field.text, key.text, secret.text, username.text, true)
+            objectName: "storeSecret"
+            text: qsTr("Store secret and use…")
+            enabled: key.text.length > 0 && secret.text.length > 0
+            onClicked: store.open()
         }
         Button {
             text: qsTr("Use existing credential")
@@ -161,6 +174,25 @@ FormPage {
         text: root.controller.message
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
+    }
+    Dialog {
+        id: store
+
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        objectName: "confirmStore"
+        standardButtons: Dialog.Save | Dialog.Cancel
+        title: qsTr("Store secret in KWallet?")
+        width: Math.min(500, Overlay.overlay.width - 40)
+
+        onAccepted: root.controller.bind(mode.currentIndex, location.currentIndex, field.text, key.text, secret.text, username.text, true)
+
+        Label {
+            text: qsTr("This immediately replaces any secret named “%1” for every target that uses it. Discarding this draft cannot undo the change. To keep a separate secret, cancel and choose a new name.").arg(key.text)
+            textFormat: Text.PlainText
+            width: parent.width
+            wrapMode: Text.Wrap
+        }
     }
     Dialog {
         id: forget

@@ -8,8 +8,6 @@ FormPage {
 
     required property TargetDraft draft
 
-    enabled: draft.editable && draft.hasObject
-
     Label {
         text: qsTr("Name")
         textFormat: Text.PlainText
@@ -49,6 +47,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         path: ["accept", "mimeTypes"]
     }
@@ -65,6 +64,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         path: ["accept", "extensions"]
     }

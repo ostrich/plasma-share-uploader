@@ -28,7 +28,8 @@ Item {
         }
         function onExportReviewRequested(text, replaced) {
             exportText.text = text;
-            exportHelp.text = qsTr("Review before sharing. Inline secrets replaced: %1. Wallet and environment references contain names only. Check for any other private values.").arg(replaced);
+            review.replacements = replaced;
+            showReplacements.checked = false;
             review.open();
         }
         function onFileDialogRequested(kind, name) {
@@ -105,6 +106,15 @@ Item {
     Dialog {
         id: details
 
+        property int pendingIssue: -1
+
+        onClosed: {
+            const issue = pendingIssue;
+            pendingIssue = -1;
+            if (issue >= 0)
+                Qt.callLater(root.controller.activateIssue, issue);
+        }
+
         anchors.centerIn: Overlay.overlay
         height: Math.min(420, Overlay.overlay.height - 40)
         modal: true
@@ -142,8 +152,8 @@ Item {
                             wrapMode: Text.Wrap
                         }
                         onClicked: {
+                            details.pendingIssue = index;
                             details.close();
-                            root.controller.activateIssue(index);
                         }
                     }
                 }
@@ -160,6 +170,8 @@ Item {
     Dialog {
         id: review
 
+        property list<string> replacements
+
         anchors.centerIn: Overlay.overlay
         height: Math.min(600, Overlay.overlay.height - 40)
         modal: true
@@ -175,13 +187,33 @@ Item {
             anchors.fill: parent
 
             Label {
-                id: exportHelp
-
                 Layout.fillWidth: true
+                text: qsTr("Review the JSON for private values before sharing. Wallet and environment references contain names only.")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
+            CheckBox {
+                id: showReplacements
+
+                objectName: "showReplacements"
+                text: qsTr("Show replaced inline secrets (%1)").arg(review.replacements.length)
+                enabled: review.replacements.length > 0
+            }
             ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 100
+                clip: true
+                visible: showReplacements.checked
+
+                TextArea {
+                    readOnly: true
+                    text: review.replacements.join("\n")
+                    wrapMode: TextEdit.Wrap
+                }
+            }
+            ScrollView {
+                objectName: "exportEditor"
+                Layout.minimumHeight: 160
                 Layout.fillHeight: true
                 Layout.fillWidth: true
                 clip: true

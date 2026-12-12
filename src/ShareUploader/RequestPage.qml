@@ -10,8 +10,6 @@ FormPage {
     readonly property string bodyType: request.body && typeof request.body.type === "string" ? request.body.type : ""
     required property TargetDraft draft
 
-    enabled: draft.editable && draft.hasObject
-
     Label {
         text: qsTr("Upload endpoint")
         textFormat: Text.PlainText
@@ -25,6 +23,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     ComboBox {
+        enabled: root.draft.editable && root.draft.hasObject
         objectName: "request.method"
         currentIndex: model.indexOf(root.request.method)
         model: ["POST", "PUT"]
@@ -38,6 +37,7 @@ FormPage {
     ComboBox {
         id: format
 
+        enabled: root.draft.editable && root.draft.hasObject && !root.draft.formErrors
         objectName: "request.body.type"
         readonly property list<string> types: ["multipart", "raw", "form_urlencoded", "json"]
 
@@ -45,6 +45,14 @@ FormPage {
         model: [qsTr("Multipart form"), qsTr("Raw file"), qsTr("URL encoded form"), qsTr("JSON")]
 
         onActivated: root.draft.setBodyType(types[currentIndex])
+    }
+    Label {
+        Layout.columnSpan: 2
+        Layout.fillWidth: true
+        visible: root.draft.formErrors
+        text: qsTr("Finish incomplete entries before changing the body format. Details shows where to edit.")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
     }
     Label {
         text: qsTr("File field name")
@@ -63,6 +71,7 @@ FormPage {
         visible: root.bodyType === "multipart"
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         map: true
         path: ["request", "body", "fields"]
@@ -86,6 +95,7 @@ FormPage {
         visible: root.bodyType === "form_urlencoded"
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         map: true
         path: ["request", "body", "fields"]
@@ -100,12 +110,14 @@ FormPage {
     ScrollView {
         Layout.fillWidth: true
         Layout.preferredHeight: 150
+        opacity: root.inView(y, height) ? 1 : 0
         visible: root.bodyType === "json"
 
         TextArea {
             id: jsonBody
 
             font.family: "monospace"
+            readOnly: !root.draft.editable || !root.draft.hasObject
             objectName: "jsonBody"
             text: root.draft.jsonBody
             wrapMode: TextEdit.NoWrap
@@ -120,6 +132,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         map: true
         path: ["request", "headers"]
@@ -130,6 +143,7 @@ FormPage {
         textFormat: Text.PlainText
     }
     DraftTable {
+        formPage: root
         draft: root.draft
         map: true
         path: ["request", "query"]

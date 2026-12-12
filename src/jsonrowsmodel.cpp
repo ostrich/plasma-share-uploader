@@ -208,10 +208,12 @@ int JsonRowsModel::fieldRow(const QString &field) const
         const auto row = field.toInt(&ok);
         return ok && row >= 0 && row < count() ? row : (count() ? 0 : -1);
     }
+    const bool headers = m_path == QStringList { QStringLiteral("request"), QStringLiteral("headers") };
     QSet<QString> seen;
     for (int row = 0; row < count(); ++row) {
-        const auto name = m_rows.at(row).first;
-        if ((!field.isEmpty() && name == field) || (field.isEmpty() && (name.isEmpty() || seen.contains(name)))) return row;
+        const auto original = m_rows.at(row).first;
+        const auto name = headers ? original.toCaseFolded() : original;
+        if ((!field.isEmpty() && name == (headers ? field.toCaseFolded() : field)) || (field.isEmpty() && (name.isEmpty() || seen.contains(name)))) return row;
         seen.insert(name);
     }
     return count() ? 0 : -1;

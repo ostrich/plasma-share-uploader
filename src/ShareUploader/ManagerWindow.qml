@@ -129,6 +129,7 @@ ApplicationWindow {
         }
 
         TargetSidebar {
+            objectName: "targetSidebar"
             SplitView.maximumWidth: Math.max(210, root.width - 680)
             SplitView.minimumWidth: 210
             SplitView.preferredWidth: 256
@@ -179,6 +180,7 @@ ApplicationWindow {
             }
             RowLayout {
                 Button {
+                    visible: root.controller.actions.showToggle
                     enabled: root.controller.actions.toggle
                     objectName: "toggleTarget"
                     text: root.controller.actions.toggleText
@@ -186,12 +188,14 @@ ApplicationWindow {
                     onClicked: root.controller.request("toggle")
                 }
                 Button {
+                    visible: root.controller.actions.showCustomize
                     enabled: root.controller.actions.customize
                     text: root.controller.actions.customizeText
 
                     onClicked: root.controller.request("customize")
                 }
                 Button {
+                    visible: root.controller.actions.showDuplicate
                     enabled: root.controller.actions.duplicate
                     objectName: "duplicateTarget"
                     text: qsTr("Duplicate")
@@ -206,50 +210,60 @@ ApplicationWindow {
                     onClicked: root.controller.request("export")
                 }
                 Button {
-                    enabled: root.controller.actions.restore
-                    text: qsTr("Restore preset…")
+                    visible: root.controller.actions.restore || root.controller.actions.delete
+                    text: qsTr("More…")
+                    onClicked: more.open()
 
-                    onClicked: root.controller.request("restore")
-                }
-                Button {
-                    enabled: root.controller.actions.delete
-                    text: qsTr("Delete…")
+                    Menu {
+                        id: more
 
-                    onClicked: root.controller.request("delete")
+                        MenuItem {
+                            visible: root.controller.actions.restore
+                            height: visible ? implicitHeight : 0
+                            text: qsTr("Restore preset…")
+                            onTriggered: root.controller.request("restore")
+                        }
+                        MenuItem {
+                            enabled: root.controller.actions.delete
+                            text: qsTr("Delete…")
+                            onTriggered: root.controller.request("delete")
+                        }
+                    }
                 }
             }
             TabBar {
                 id: tabs
 
+                // Keep native tab painting, but share the spare space between labels.
+                FontMetrics {
+                    id: metrics
+                    font: root.font
+                }
+                readonly property real labelWidth: labels.reduce((sum, label) => sum + Math.ceil(metrics.advanceWidth(label)), 0)
+                readonly property list<string> labels: [qsTr("General"), qsTr("Request"), qsTr("Credentials"), qsTr("Response"), qsTr("Before Upload"), qsTr("JSON"), qsTr("Test")]
+                readonly property int tabPadding: Math.max(12, Math.floor((availableWidth - labelWidth - spacing * (labels.length - 1)) / labels.length))
+
                 Layout.fillWidth: true
-                enabled: root.controller.hasEntry
+                Layout.minimumWidth: 0
+                implicitWidth: labelWidth + labels.length * 24
+                enabled: root.controller.hasEntry && !root.controller.test.busy
                 objectName: "editorTabs"
 
-                TabButton {
-                    text: qsTr("General")
-                }
-                TabButton {
-                    text: qsTr("Request")
-                }
-                TabButton {
-                    text: qsTr("Credentials")
-                }
-                TabButton {
-                    text: qsTr("Response")
-                }
-                TabButton {
-                    text: qsTr("Before Upload")
-                }
-                TabButton {
-                    text: qsTr("JSON")
-                }
-                TabButton {
-                    text: qsTr("Test")
+                Repeater {
+                    model: tabs.labels
+
+                    TabButton {
+                        required property string modelData
+                        text: modelData
+                        width: Math.ceil(metrics.advanceWidth(text)) + tabs.tabPadding
+                    }
                 }
             }
             Frame {
                 Layout.fillHeight: true
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: 0
                 objectName: "editorFrame"
                 padding: 0
 

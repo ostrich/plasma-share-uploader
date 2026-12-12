@@ -39,6 +39,7 @@ ColumnLayout {
             textFormat: Text.PlainText
         }
         ComboBox {
+            enabled: root.draft.editable && root.draft.hasObject
             objectName: root.path.join(".") + ".type"
             Layout.fillWidth: true
             currentIndex: root.types.indexOf(root.kind)
@@ -73,6 +74,7 @@ ColumnLayout {
             visible: root.kind === "regex"
         }
         SpinBox {
+            enabled: root.draft.editable && root.draft.hasObject
             editable: true
             from: 0
             live: true

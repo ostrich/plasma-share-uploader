@@ -81,6 +81,13 @@ QStringList TargetFileStore::validate(const QByteArray &bytes)
     TargetConfigParser::parse(document.object(), &parsed, &diagnostics);
     QStringList problems;
     for (const auto &d : diagnostics) problems.append(d.jsonPath + QStringLiteral(": ") + d.message);
+    const auto url = document.object().value(QStringLiteral("request")).toObject().value(QStringLiteral("url")).toString();
+    if (!url.isEmpty() && !url.contains(QStringLiteral("${"))) {
+        const QUrl endpoint(url, QUrl::StrictMode);
+        if (!endpoint.isValid() || endpoint.host().isEmpty()
+            || (endpoint.scheme() != QLatin1StringView("https") && endpoint.scheme() != QLatin1StringView("http")))
+            problems.append(QStringLiteral("/request/url: Enter an HTTP or HTTPS URL with a host."));
+    }
     return problems;
 }
 
@@ -115,6 +122,14 @@ QList<TargetFileStore::Entry> TargetFileStore::entries(QStringList *problems) co
     for (const auto &[path, kind] : dirs) {
         for (const auto &file : QDir(path).entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::System, QDir::Name))
             if (!file.isDir()) list.append(read(file.absoluteFilePath(), kind));
+    }
+    for (auto &entry : list) {
+        if (entry.kind != Kind::Preset) continue;
+        const QFileInfo destination(activePath() + QLatin1Char('/') + QFileInfo(entry.path).fileName());
+        if (destination.isSymLink() && destination.symLinkTarget() == entry.path)
+            entry.presetStatus = Entry::PresetStatus::Enabled;
+        else if (destination.exists() || destination.isSymLink())
+            entry.presetStatus = Entry::PresetStatus::Occupied;
     }
     // Match the runtime's winner and ignored duplicates. Invalid definitions do
     // not reserve an ID, and the first valid definition remains usable.

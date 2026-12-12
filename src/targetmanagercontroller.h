@@ -67,7 +67,7 @@ signals:
     void discardRequested();
     void confirmationRequested(const QString& title, const QString& text);
     void fileDialogRequested(const QString& kind, const QString& name);
-    void exportReviewRequested(const QString& text, const QString& replaced);
+    void exportReviewRequested(const QString& text, const QStringList& replaced);
     void showTab(int index);
     void focusIssue(int tab, const QStringList &path);
     void closeReady();

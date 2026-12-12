@@ -15,6 +15,8 @@ public:
         QJsonObject object;
         QStringList problems;
         bool linked = false;
+        enum class PresetStatus { Available, Enabled, Occupied };
+        PresetStatus presetStatus = PresetStatus::Available;
         bool editable() const { return kind == Kind::Active || kind == Kind::Disabled; }
     };
     explicit TargetFileStore(QString bundledPath = {}, QString activePath = {});

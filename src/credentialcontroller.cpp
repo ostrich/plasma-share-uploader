@@ -136,7 +136,7 @@ void CredentialController::bind(int mode, int location, const QString& field, co
     const auto revision = m_draft->revision();
     const auto generation = begin(Operation::Binding);
     if (!current(generation)) return;
-    auto apply = [this, revision, generation, path, reference](const QString& error) {
+    auto apply = [this, revision, generation, path, reference, saveSecret](const QString& error) {
         if (!finish(generation)) return;
         if (!error.isEmpty()) {
             m_message = error;
@@ -149,9 +149,12 @@ void CredentialController::bind(int mode, int location, const QString& field, co
             m_message = tr(
                 "Credential ready, but the draft changed. Use existing credential to bind it to the intended target.");
         else {
+            const auto previous = m_draft->revision();
             m_draft->setField(path, reference);
             if (!current(generation)) return;
-            m_message = tr("Credential reference added to the draft. Save the target to apply it.");
+            m_message = saveSecret ? tr("Secret stored in KWallet. ") : QString();
+            m_message += previous == m_draft->revision() ? tr("This draft already uses that credential.")
+                                                       : tr("Save the target to apply the new reference.");
         }
         emit changed();
     };

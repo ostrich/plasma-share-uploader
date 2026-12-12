@@ -10,7 +10,7 @@ class CredentialController : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QStringList references READ references NOTIFY changed)
-    Q_PROPERTY(QString suggestedKey READ suggestedKey NOTIFY resetRequested)
+    Q_PROPERTY(QString suggestedKey READ suggestedKey NOTIFY changed)
 public:
     CredentialController(TargetDraft* draft, CredentialStore* store, QObject* parent = nullptr);
     bool busy() const { return m_operation != Operation::Idle; }

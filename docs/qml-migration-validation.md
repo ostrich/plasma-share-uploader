@@ -130,3 +130,36 @@ the live QML controls. Tested offscreen with Qt 6.12, the software rendering
 backend, and the test window's 1180 x 860 layout. This does not establish behavior
 at other display scales or with native desktop dialogs. Navigation and focus
 assertions are distinct from whether the edited target can upload successfully.
+
+## Settings navigation verified 2026-12-11
+
+These routes use the **Plasma Share Uploader Settings** window
+(`managerWindow`) in the Qt 6.12.1 test fixture. Wait for the window to render,
+then locate controls by object name in that window. Each test starts with
+disposable files. Recreate the fixture to reset the selection and files.
+Do not use real targets or wallet secrets for these tests.
+
+- **Linked preset → command arguments.** Choose Add Target → Enable a preset,
+  select an available preset and enable it. Wait for the linked target to be
+  selected. Open Before Upload (`editorTabs` index 4). Scroll over the form
+  margin outside the nested lists until `preCommands` and the argument rows
+  are visible. The fixture uses the first rule and command from Catbox.
+- **Details → conflicting request header.** With duplicate header names that
+  differ in case, use the Details route above. Wait for the dialog to close
+  and Request to become current. The name field is
+  `request.headers.name.<row>`, counting from zero.
+- **Test → response inspector.** Open `editorTabs` index 6. The `testResults`
+  tabs are Response inspector, Diagnostics and Headers. After a capture wait
+  for the test to finish. Use the first tab to return from diagnostics and
+  select a string in `responseTree` before using `assignPointer`.
+- **Export → replacement list.** Select `exportTarget`, wait for
+  `exportReview.opened`, then toggle `showReplacements` when the count is
+  positive. Cancel returns to the same draft without opening the file chooser.
+
+The automated cases in `tests/qml/tst_ManagerWindow.qml` check focus, selection,
+scrolling and export geometry separately from navigation. The compact window
+is 960 × 720 and the default is 1180 × 860 logical pixels. The resize check
+compares the rendered footer before and after filling the response editor.
+The full offscreen suite ran at 100% and 125% scale. The loopback capture
+tests run offscreen. The linked preset, duplicate header,
+export and page rendering routes were also exercised under Plasma Wayland.

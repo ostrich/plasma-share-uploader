@@ -6,7 +6,7 @@ The manager edits the same JSON definitions that the Share plugin reads.
 
 ## Add and manage targets
 
-The left side lists configured targets. Search by name, hostname, or filename,
+The left side lists configured targets. Search by name, ID, hostname, or filename,
 and use the filter to browse enabled/disabled targets, packaged presets and
 setup templates, or configurations needing attention.
 
@@ -24,9 +24,16 @@ check service availability or automatically upload anything.
   `targets/disabled/`. Other linked targets are retained in that directory too.
 - **Duplicate** creates a new ID and disabled copy. Credential references initially
   keep their existing names, so the duplicate shares those credentials.
-- **Restore preset...** replaces a custom active file with its same-filename
+- **More… → Restore preset...** replaces a custom active file with its same-filename
   packaged preset after confirmation.
-- **Delete...** removes the configured entry. Stored credentials are retained.
+- **More… → Delete...** removes the configured entry. Stored credentials are retained.
+
+After Enable or Disable, the editor follows the target and widens the filter
+if necessary. Disabling a packaged link selects its source preset. When a
+search hides the current target, the editor shows **Outside current filter**.
+Packaged definitions show whether the active filename is already in use.
+**Set up copy** creates an independent disabled draft. You can scroll through
+linked definitions and inspect rules and arguments before customizing them.
 
 Only top-level JSON entries in the active directory are enabled. The manager
 uses the plugin's existing initialization: a missing directory gets default
@@ -36,9 +43,10 @@ list, inherited configuration overlay, migration process, or background daemon.
 ## Find and repair validation issues
 
 Open **Details…** and select an issue to open its editor tab and focus the field.
-Issues without a matching form control open the JSON editor. Incomplete table
-edits are discarded when an authoritative document/body replacement reloads
-that table; their obsolete errors are cleared with them.
+Issues without a matching form control open the JSON editor. Finish
+incomplete table rows and JSON body edits before changing the body format or editing the full JSON document. The JSON page stays read-only
+until those entries can be represented in the document. To abandon the
+entire draft, use **Reload** and choose **Discard**.
 
 ## Edit a definition
 
@@ -98,7 +106,11 @@ Credential names accept letters, digits, dots, dashes, and underscores. The
 Credentials page can store/replace a secret, bind an existing name, remove a
 request-field binding, check references, or forget a stored credential. Storage
 changes take effect immediately; adding/removing a binding edits the draft and
-requires Save. Forgetting a name affects every target using it.
+requires Save. Confirming **Store secret and use…** can overwrite a shared
+secret immediately, even if you later discard the draft. Choose a different
+credential name to keep a separate secret. The suggested name follows the
+target ID until you type a name or the draft references a credential.
+Forgetting a name affects every target using it.
 
 API keys can be placed in a header, query parameter, multipart field, URL encoded
 form field, or JSON object field. The body placement must match the request type.
@@ -133,9 +145,10 @@ produce a new unique draft ID; existing targets are not replaced by import.
 
 **Export...** exports the complete definition, including when the selected target
 is a packaged link. It preserves credential references and replaces recognized
-inline secret fields with environment references. An editable preview lists the
-replaced paths. Review other private values before sharing: arbitrary custom
-fields cannot all be identified automatically. Export to a separate regular file.
+inline secret fields with environment references. The preview shows a replacement
+count. Select **Show replaced inline secrets** to inspect the paths in a separate
+scrolling list. Review any other private values before sharing. The exporter
+cannot identify every custom field. Export to a separate regular file.
 Supply referenced environment values or wallet entries on the receiving machine.
 The app never retrieves wallet values to embed them in an export.
 
@@ -147,16 +160,21 @@ the [plan](configuration-app-plan.md).
 
 ## Test an unsaved draft
 
-The Test page deliberately separates four actions:
+The Test page shows the destination origin for literal URLs. Verify templated
+endpoints in Request. Changing targets clears the sample file. Saving the same
+target retains it. Editing the draft or choosing another sample clears the
+prepared preview. Reload external changes before previewing or uploading.
 
-1. **Validate** checks schema, environment requirements, wallet reference names,
-   and executable availability. It does not unlock KWallet, execute commands, or
+The Test page offers four actions.
+
+1. **Validate** checks the schema, literal HTTP or HTTPS endpoints, environment
+   requirements, wallet reference names, and executable availability. It does not unlock KWallet, execute commands, or
    make a network request. Use **Check credentials** to check wallet availability.
-2. **Test response parsing** uses pasted or captured response text, status,
+2. **Parse response** uses pasted or captured response text, status,
    headers, and response URL through the same parser used by uploads. Select a
-   string in the JSON tree and **Use selected JSON value** to set a shared URL,
+   string in the JSON tree and **Use JSON string** to set a shared URL,
    thumbnail, deletion, or error pointer. Customize a read-only preset first.
-3. **Preview preprocessing** runs commands on a temporary copy and reports the
+3. **Preview commands** runs commands on a temporary copy and reports the
    resulting file, MIME type, and size. **Open prepared file** opens that copy.
    It performs no upload and needs no upload credentials.
 4. **Upload test file** uploads the selected file or a generated 32×32 PNG through
@@ -185,9 +203,10 @@ Check the service's expected JSON type before reusing that export.
 Production sharing also redacts known secrets from errors and captured response
 metadata. The actual shared, thumbnail and deletion URLs remain usable.
 
-If a test fails before receiving an HTTP response, the Test page shows
-Diagnostics. In the response inspector, choose **No response — enter manually**
-to start a manual fixture with status 200.
+Failed uploads and extraction failures open **Diagnostics**, including when the
+server returned HTTP 200. For offline parsing, use **Headers** to edit response
+headers. If no HTTP response arrived, choose **Set status** in **Response
+inspector** to start a manual fixture with status 200.
 
 Captured responses are capped at 1 MiB, and diagnostic output/tree sizes are
 bounded. Known credential/environment values and recognized inline secrets are

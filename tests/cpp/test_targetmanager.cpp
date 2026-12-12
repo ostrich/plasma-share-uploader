@@ -100,6 +100,8 @@ private slots:
     void invalidDefinitionsDoNotBlockValidTargets();
     void listResetExposesOldDataBeforeReplacement();
     void managerPresetAndDraftActions();
+    void selectionAndSampleLifetime();
+    void testFeedbackAndPointerSelection();
     void reviewRegressionCases();
     void credentialFieldsRespectPlacementAndCase();
     void redactStructuredSecretsAndEncodedQueries();
@@ -228,6 +230,10 @@ void TargetManagerTest::formsPreserveUnknownFieldsAndJsonTypes()
     draft.setJsonBody(QStringLiteral("[bad"));
     QVERIFY(!draft.problems().isEmpty());
     QCOMPARE(draft.jsonBody(), QStringLiteral("[bad"));
+    draft.setRawText(QStringLiteral("{broken"));
+    QVERIFY(draft.hasObject());
+    QCOMPARE(draft.jsonBody(), QStringLiteral("[bad"));
+    draft.setJsonBody(QStringLiteral("[]"));
     draft.setRawText(QStringLiteral("{broken"));
     QVERIFY(!draft.hasObject());
     draft.setRawText(ConfigJson::text(target()));
@@ -1030,6 +1036,81 @@ void TargetManagerTest::relativeLinksKeepDestination()
     QCOMPARE(QFileInfo(disabled).canonicalFilePath(), source);
     QVERIFY(store.setEnabled(store.read(disabled, TargetFileStore::Kind::Disabled), true).isEmpty());
     QCOMPARE(QFileInfo(link).canonicalFilePath(), source);
+}
+
+void TargetManagerTest::selectionAndSampleLifetime()
+{
+    QTemporaryDir active, presets;
+    const auto first = active.filePath(QStringLiteral("first.json"));
+    const auto second = active.filePath(QStringLiteral("second.json"));
+    auto config = target();
+    writeBytes(first, QJsonDocument(config).toJson());
+    config.insert(QStringLiteral("id"), QStringLiteral("another_service"));
+    config.insert(QStringLiteral("displayName"), QString());
+    writeBytes(second, QJsonDocument(config).toJson());
+    TargetManagerController manager(presets.path(), active.path());
+    manager.setSearch(QStringLiteral("another_service"));
+    QCOMPARE(manager.targets()->rowCount(), 1);
+    QCOMPARE(manager.targets()->data(manager.targets()->index(0), TargetListModel::NameRole).toString(),
+        QStringLiteral("another_service"));
+    manager.request(QStringLiteral("select"), second);
+    QCOMPARE(manager.title(), QStringLiteral("another_service"));
+    auto* test = manager.test();
+    test->start(true);
+    QTRY_VERIFY(!test->busy());
+    QVERIFY(!test->preview().isEmpty());
+    test->setFile(first);
+    QVERIFY(test->preview().isEmpty());
+    test->start(true);
+    QTRY_VERIFY(!test->busy());
+    QVERIFY(!test->preview().isEmpty());
+    manager.draft()->setValue({ QStringLiteral("description") }, QStringLiteral("new"));
+    QVERIFY(test->preview().isEmpty());
+    QVERIFY(manager.save());
+    QCOMPARE(test->file(), first);
+    manager.request(QStringLiteral("toggle"));
+    QCOMPARE(manager.selectedPath(), active.filePath(QStringLiteral("disabled/second.json")));
+    QCOMPARE(manager.selectedIndex(), 0);
+    manager.request(QStringLiteral("toggle"));
+    QCOMPARE(manager.selectedPath(), second);
+    manager.setSearch({ });
+    manager.request(QStringLiteral("select"), first);
+    test->setFile(second);
+    config.insert(QStringLiteral("displayName"), QStringLiteral("Changed externally"));
+    writeBytes(second, QJsonDocument(config).toJson());
+    manager.request(QStringLiteral("select"), second);
+    QCOMPARE(manager.title(), QStringLiteral("Changed externally"));
+    QVERIFY(test->file().isEmpty());
+    manager.draft()->setValue({ QStringLiteral("displayName") }, QStringLiteral("Unsaved"));
+    writeBytes(second, QJsonDocument(config).toJson() + '\n');
+    QTRY_VERIFY(test->conflict());
+    QVERIFY(manager.dirty());
+    QCOMPARE(manager.title(), QStringLiteral("Unsaved *"));
+    QVERIFY(!manager.actions().value(QStringLiteral("save")).toBool());
+}
+
+void TargetManagerTest::testFeedbackAndPointerSelection()
+{
+    TargetDraft draft;
+    draft.load(QJsonDocument(target()).toJson());
+    MemoryCredentials credentials;
+    TestController panel(&draft, &credentials);
+    const QStringList url { QStringLiteral("request"), QStringLiteral("url") };
+    draft.setValue(url, QStringLiteral("this is not a URL"));
+    panel.validate();
+    QVERIFY(panel.summary().contains(QStringLiteral("/request/url")));
+    draft.setValue(url, QStringLiteral("https://example.org/${ENV:PATH}"));
+    panel.validate();
+    QVERIFY(panel.summary().contains(QStringLiteral("placeholders")));
+    draft.setValue(url, QStringLiteral("https://user:secret@example.org/path?token=hidden"));
+    QCOMPARE(panel.destination(), QStringLiteral("https://example.org"));
+    panel.setResponseBody(QStringLiteral(R"({"foo":"value"})"));
+    auto* tree = panel.tree();
+    const auto root = tree->index(0, 0);
+    QVERIFY(!panel.canUsePointer(root));
+    QVERIFY(panel.canUsePointer(tree->index(0, 0, root)));
+    panel.setResponseBody(QStringLiteral(R"("string")"));
+    QVERIFY(panel.canUsePointer(tree->index(0, 0)));
 }
 
 void TargetManagerTest::reviewRegressionCases()

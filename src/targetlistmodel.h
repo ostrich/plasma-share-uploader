@@ -20,6 +20,7 @@ public:
     void filter(const QString& search, int kind);
     Q_INVOKABLE int indexOfPath(const QString& path) const;
     Q_INVOKABLE QString pathAt(int row) const { return data(index(row), PathRole).toString(); }
+    static QString displayName(const QJsonObject& object, const QString& path);
     static QString kindName(const TargetFileStore::Entry& entry);
 
 private:

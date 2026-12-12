@@ -18,6 +18,11 @@ TestController::TestController(TargetDraft* draft, CredentialStore* credentials,
     , m_tree(this)
 {
     m_headers.setMap(true);
+    connect(&m_headers, &JsonRowsModel::valueChanged, this, [this]() {
+        m_summary.clear();
+        emit changed();
+    });
+    connect(m_draft, &TargetDraft::edited, this, &TestController::invalidate);
     connect(&m_runner, &UploadTestRunner::message, this, &TestController::log);
     connect(&m_runner, &UploadTestRunner::busyChanged, this, [this](bool busy) {
         if (busy)
@@ -42,12 +47,13 @@ TestController::TestController(TargetDraft* draft, CredentialStore* credentials,
         setResponseBody(result.responseInfo.responseText);
         if (result.ok)
             m_progress = 1;
-        log(ConfigJson::text(result.toJson()));
-        emit captureCompleted();
+        report(result);
+        emit captureCompleted(result.ok);
     });
 }
 void TestController::log(const QString& text)
 {
+    m_summary = text.section(QLatin1Char('\n'), 0, 0);
     if (!m_log.isEmpty())
         m_log += QLatin1Char('\n');
     m_log += text.left(128 * 1024);
@@ -63,10 +69,47 @@ bool TestController::valid()
     }
     return true;
 }
-void TestController::reset()
+void TestController::setConflict(bool conflict)
+{
+    if (m_conflict == conflict)
+        return;
+    m_conflict = conflict;
+    emit changed();
+}
+void TestController::invalidate()
 {
     if (busy())
         cancel();
+    m_runner.clearPreview();
+    m_progress = 0;
+    m_summary.clear();
+    emit changed();
+}
+void TestController::setFile(const QString& value)
+{
+    if (!busy() && m_file != value) {
+        m_file = value;
+        invalidate();
+    }
+}
+QString TestController::destination() const
+{
+    const auto url = m_draft->stringValue({ QStringLiteral("request"), QStringLiteral("url") });
+    if (url.contains(QStringLiteral("${")))
+        return tr("Templated endpoint · verify Request before uploading");
+    const QUrl endpoint(url, QUrl::StrictMode);
+    if (!endpoint.isValid() || endpoint.host().isEmpty()
+        || (endpoint.scheme() != QLatin1StringView("http") && endpoint.scheme() != QLatin1StringView("https")))
+        return tr("Invalid endpoint");
+    return endpoint.toString(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
+}
+void TestController::reset(bool clearFile)
+{
+    if (busy())
+        cancel();
+    if (clearFile)
+        m_file.clear();
+    m_summary.clear();
     m_headers.setValue(QVariantMap { });
     m_status = 200;
     m_log.clear();
@@ -82,7 +125,9 @@ void TestController::validate()
         return;
     ParsedTargetConfig config;
     TargetConfigParser::parse(m_draft->document(), &config);
-    QStringList messages { tr("Configuration valid. No upload or command was executed.") };
+    QStringList messages;
+    if (config.request.url.contains(QStringLiteral("${")))
+        messages.append(tr("Endpoint contains placeholders. The final URL has not been checked."));
     const auto missing = CredentialStore::missingEnvironment(config.request);
     if (!missing.isEmpty())
         messages.append(tr("Missing environment values in this process: %1").arg(missing.join(QStringLiteral(", "))));
@@ -96,11 +141,13 @@ void TestController::validate()
                 messages.append(tr("Program not found: %1").arg(command.argv.first()));
     if (config.request.url.contains(QStringLiteral("example.invalid")))
         messages.append(tr("Replace the example endpoint before uploading."));
+    if (messages.isEmpty())
+        messages.append(tr("Configuration valid. No upload or command was executed."));
     log(messages.join(QLatin1Char('\n')));
 }
 void TestController::start(bool previewOnly)
 {
-    if (busy() || !valid())
+    if (busy() || m_conflict || !valid())
         return;
     m_runner.clearPreview();
     emit changed();
@@ -136,13 +183,22 @@ void TestController::parseResponse()
     TargetUploader uploader(config);
     auto result = uploader.parseResponse(info);
     result.redactTestResult(CredentialStore::secretValues(config.request, {}));
+    report(result);
+}
+void TestController::report(const UploadResult& result)
+{
     log(ConfigJson::text(result.toJson()));
+    m_summary = result.ok ? tr("Extracted URL: %1").arg(result.url)
+                          : tr("Test failed: %1").arg(result.errorMessage);
+    emit changed();
 }
 void TestController::setResponseBody(const QString& value)
 {
+    m_summary.clear();
     m_body = value;
     rebuildTree();
     emit responseChanged();
+    emit changed();
 }
 void TestController::rebuildTree()
 {
@@ -183,9 +239,13 @@ void TestController::rebuildTree()
     };
     add(m_tree.invisibleRootItem(), tr("Response"), root, { }, 0);
 }
+bool TestController::canUsePointer(const QModelIndex& index) const
+{
+    return index.isValid() && index.model() == &m_tree && index.data(PointerRole).isValid();
+}
 void TestController::usePointer(const QModelIndex& index, const QString& output)
 {
-    if (!m_draft->editable() || !index.isValid() || index.model() != &m_tree || !index.data(PointerRole).isValid())
+    if (!m_draft->editable() || !canUsePointer(index))
         return;
     if (!output.isEmpty() && output != QLatin1StringView("thumbnail") && output != QLatin1StringView("deletion")
         && output != QLatin1StringView("error"))
@@ -195,6 +255,7 @@ void TestController::usePointer(const QModelIndex& index, const QString& output)
     extractor.insert(QStringLiteral("type"), QStringLiteral("json_pointer"));
     extractor.insert(QStringLiteral("pointer"), index.data(PointerRole).toString());
     m_draft->setField(path, extractor);
+    log(tr("JSON pointer assigned to %1.").arg(path.join(QLatin1Char('/'))));
 }
 void TestController::openPreview()
 {

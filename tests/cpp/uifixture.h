@@ -19,6 +19,7 @@ public:
     Q_INVOKABLE void pressKey(QQuickItem* item, int key);
     Q_INVOKABLE void typeText(QQuickItem* item, const QString& text);
     Q_INVOKABLE bool screenshot(QQuickWindow* window, const QString& name);
+    Q_INVOKABLE QString footerDigest(QQuickWindow* window, QQuickItem* editor);
     Q_INVOKABLE bool redIcon(QQuickWindow* window);
     Q_INVOKABLE void startServer();
     Q_INVOKABLE void stopServer() { if (m_server) m_server->close(); }

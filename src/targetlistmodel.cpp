@@ -1,9 +1,20 @@
 #include "targetlistmodel.h"
 #include <QFileInfo>
 #include <QUrl>
+QString TargetListModel::displayName(const QJsonObject& object, const QString& path)
+{
+    auto name = object.value(QStringLiteral("displayName")).toString().trimmed();
+    if (name.isEmpty())
+        name = object.value(QStringLiteral("id")).toString().trimmed();
+    return name.isEmpty() ? QFileInfo(path).fileName() : name;
+}
 QString TargetListModel::kindName(const TargetFileStore::Entry& entry)
 {
     using Kind = TargetFileStore::Kind;
+    if (entry.presetStatus == TargetFileStore::Entry::PresetStatus::Enabled)
+        return tr("Preset · already enabled");
+    if (entry.presetStatus == TargetFileStore::Entry::PresetStatus::Occupied)
+        return tr("Preset · filename in use");
     if (entry.kind == Kind::Preset)
         return tr("Available preset");
     if (entry.kind == Kind::Template)
@@ -25,7 +36,7 @@ QVariant TargetListModel::data(const QModelIndex& index, int role) const
     if (role == PathRole)
         return e.path;
     if (role == NameRole)
-        return e.object.value(QStringLiteral("displayName")).toString(QFileInfo(e.path).fileName());
+        return displayName(e.object, e.path);
     if (role == StateRole)
         return kindName(e);
     if (role == HostRole)
@@ -74,7 +85,8 @@ void TargetListModel::rebuild()
             show = !e.problems.isEmpty();
             break;
         }
-        const auto searchable = e.path + QLatin1Char(' ') + kindName(e) + QLatin1Char(' ')
+        const auto searchable = e.path + QLatin1Char(' ') + e.object.value(QStringLiteral("id")).toString()
+            + QLatin1Char(' ') + kindName(e) + QLatin1Char(' ')
             + e.object.value(QStringLiteral("displayName")).toString() + QLatin1Char(' ')
             + QUrl(e.object.value(QStringLiteral("request")).toObject().value(QStringLiteral("url")).toString()).host();
         if (show && searchable.contains(m_search, Qt::CaseInsensitive))

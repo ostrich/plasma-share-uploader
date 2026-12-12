@@ -59,6 +59,89 @@ Item {
             mouseClick(tabs.itemAt(index));
             waitForRendering(win.contentItem);
         }
+        function test_duplicateHeaderFocus() {
+            const manager = Fixture.manager;
+            manager.draft.setValue(["request", "headers"], {
+                "Accept": "json", "Authorization": "first", "authorization": "second"
+            });
+            const index = manager.issues.findIndex(issue => issue.path.join("/") === "request/headers");
+            verify(index >= 0);
+            mouseClick(item("targetDiagnostics"));
+            tryCompare(item("diagnosticsDialog"), "opened", true);
+            mouseClick(item("diagnosticIssue." + index));
+            tryCompare(item("diagnosticsDialog"), "visible", false);
+            tryCompare(item("editorTabs"), "currentIndex", 1);
+            tryCompare(item("request.headers.name.2"), "activeFocus", true);
+        }
+        function test_presetInspection() {
+            const manager = Fixture.manager;
+            win.width = 960;
+            win.height = 720;
+            item("targetSidebar").SplitView.preferredWidth = 280;
+            manager.search = "nothing";
+            manager.request("presets");
+            compare(manager.search, "");
+            compare(manager.selectedIndex, 0);
+            manager.request("toggle");
+            verify(!manager.draft.editable);
+            tab(4);
+            let view = item("preRules");
+            while (view && view.contentY === undefined)
+                view = view.parent;
+            verify(view && view.enabled);
+            const frame = item("editorFrame");
+            for (let i = 0; i < 12; ++i)
+                mouseWheel(frame, 45, 240, 0, -120);
+            tryVerify(() => view.contentY >= view.contentHeight - view.height - 1);
+            const last = item("preUpload.0.commands.0.argv.value.2");
+            verify(last.readOnly);
+            verify(last.mapToItem(frame, 0, last.height).y <= frame.height);
+            const commands = item("preCommands");
+            verify(commands.mapToItem(frame, commands.width, 0).x <= frame.width);
+            verify(!item("preCommands.add").enabled);
+            verify(!manager.dirty);
+            manager.request("presets");
+            verify(!item("toggleTarget").visible);
+            manager.request("select", manager.targets.pathAt(1));
+            verify(item("toggleTarget").visible);
+            verify(!item("duplicateTarget").visible);
+            verify(!manager.actions.showCustomize);
+        }
+        function test_credentialConfirmation() {
+            const manager = Fixture.manager;
+            manager.request("new");
+            edit("id", "my_service");
+            tab(2);
+            compare(item("credentialKey").text, "my_service.api");
+            edit("credentialKey", "separate.api");
+            manager.draft.setValue(["id"], "renamed");
+            compare(item("credentialKey").text, "separate.api");
+            edit("credentialSecret", "temporary");
+            mouseClick(item("storeSecret"));
+            const dialog = item("confirmStore");
+            tryCompare(dialog, "opened", true);
+            mouseClick(dialog.standardButton(Dialog.Cancel));
+            tryCompare(dialog, "visible", false);
+            verify(!manager.credentials.busy);
+            verify(!manager.draft.rawText.includes("separate.api"));
+        }
+        function test_exportManyFields() {
+            win.width = 960;
+            win.height = 720;
+            const headers = {};
+            for (let i = 0; i < 48; ++i)
+                headers["X-Token-" + i] = "example";
+            Fixture.manager.draft.setValue(["request", "headers"], headers);
+            mouseClick(item("exportTarget"));
+            const review = item("exportReview");
+            tryCompare(review, "opened", true);
+            compare(review.replacements.length, 48);
+            mouseClick(item("showReplacements"));
+            const editor = item("exportEditor");
+            tryVerify(() => editor.height >= 160);
+            verify(editor.mapToItem(review.contentItem, 0, editor.height).y <= review.contentItem.height + 1);
+            mouseClick(review.standardButton(Dialog.Cancel));
+        }
         function test_diagnosticOpensField() {
             Fixture.manager.draft.setValue(["request", "url"], "");
             const issues = Fixture.manager.issues;
@@ -215,7 +298,8 @@ Item {
             tryVerify(function () {
                 return Fixture.manager.status.startsWith("Needs attention");
             });
-            tab(0);
+            tab(5);
+            verify(item("targetJson").readOnly);
             tab(1);
             compare(item("request.headers.value.1").text, "second");
             edit("request.headers.name.1", "X-Other");
@@ -234,6 +318,7 @@ Item {
             tab(0);
             tab(1);
             compare(body.text, "[false,");
+            verify(!item("request.body.type").enabled);
             verify(Fixture.manager.status.startsWith("Needs attention"));
             edit("jsonBody", "[false, 1, null]");
             mouseClick(item("saveTarget"));
@@ -269,6 +354,12 @@ Item {
                     verify(Fixture.screenshot(win, "manager-" + size.tag + "-" + i));
                 }
             }
+            const frame = item("editorFrame");
+            const before = Fixture.footerDigest(win, frame);
+            verify(before.length > 0);
+            Fixture.manager.test.responseBody = "This text must stay inside the response editor.";
+            waitForRendering(win.contentItem);
+            compare(Fixture.footerDigest(win, frame), before);
             compare(Fixture.manager.draft.rawText, Fixture.saved("a-valid.json"));
         }
         function test_rawJsonRepair() {
@@ -381,6 +472,23 @@ Item {
             tryCompare(dialog, "visible", false);
             mouseClick(item("saveTarget"));
             tryCompare(Fixture.manager, "dirty", false);
+        }
+        function test_failedExtractionShowsDiagnostics() {
+            Fixture.startServer();
+            Fixture.manager.draft.setValue(["response", "url", "pointer"], "/missing");
+            tab(6);
+            mouseClick(item("uploadTestFile"));
+            tryVerify(() => Fixture.requestCount() === 1 && !Fixture.manager.test.busy);
+            compare(Fixture.manager.test.status, 200);
+            compare(item("testResults").currentIndex, 1);
+            verify(item("testSummary").text.includes("failed"));
+            const selection = item("responseTree").selectionModel;
+            const tree = Fixture.manager.test.tree;
+            const rootIndex = tree.index(0, 0);
+            selection.setCurrentIndex(rootIndex, ItemSelectionModel.ClearAndSelect);
+            verify(!item("assignPointer").enabled);
+            selection.setCurrentIndex(tree.index(0, 0, rootIndex), ItemSelectionModel.ClearAndSelect);
+            tryCompare(item("assignPointer"), "enabled", true);
         }
         function test_failedConnectionShowsDiagnostics() {
             Fixture.startServer();
