@@ -1,6 +1,7 @@
 #include "credentialcontroller.h"
 #include "targetconfigparser.h"
 #include "jsonutils.h"
+#include <QRegularExpression>
 
 namespace {
 QStringList bindingPath(const QJsonObject& document, int mode, int location, const QString& field)
@@ -55,6 +56,16 @@ QStringList CredentialController::references() const
 }
 QString CredentialController::suggestedKey() const
 {
+    // Prefer the exact Authorization binding over unrelated URL or header references.
+    const auto document = m_draft->document();
+    const auto path = bindingPath(document, 1, 0, {});
+    if (!path.isEmpty()) {
+        static const QRegularExpression authorization(
+            QStringLiteral(R"(\A(?:Bearer |Basic )?\$\{WALLET:([A-Za-z0-9_.-]+)\}\z)"));
+        const auto match = authorization.match(ConfigJson::get(document, path).toString());
+        if (match.hasMatch())
+            return match.captured(1);
+    }
     const auto keys = references();
     return keys.isEmpty() ? m_draft->document().value(QStringLiteral("id")).toString() + QStringLiteral(".api")
                           : keys.first();

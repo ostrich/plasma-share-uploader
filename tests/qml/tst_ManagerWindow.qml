@@ -111,12 +111,16 @@ Item {
             const manager = Fixture.manager;
             const path = ["request", "headers", "authorization"];
             const reference = "${WALLET:demo.api}";
+            const otherPath = ["request", "headers", "A-Client"];
+            const other = "${WALLET:client.api}";
+            manager.draft.setValue(otherPath, other);
             manager.draft.setValue(path, reference);
             mouseClick(item("saveTarget"));
             tryCompare(manager, "dirty", false);
             tab(2);
             const mode = item("credentialMode");
             compare(mode.currentIndex, 0);
+            compare(item("credentialKey").text, "demo.api");
             mode.forceActiveFocus();
             keyClick(Qt.Key_Down);
             compare(manager.draft.stringValue(path), "Bearer " + reference);
@@ -130,6 +134,17 @@ Item {
             mode.forceActiveFocus();
             keyClick(Qt.Key_Up);
             compare(manager.draft.stringValue(path), reference);
+            compare(manager.draft.stringValue(otherPath), other);
+
+            manager.draft.setValue(path, "Basic " + reference);
+            mouseClick(item("saveTarget"));
+            tryCompare(manager, "dirty", false);
+            compare(mode.currentIndex, 2);
+            mode.forceActiveFocus();
+            keyClick(Qt.Key_Up);
+            compare(mode.currentIndex, 1);
+            compare(manager.draft.stringValue(path), "Basic " + reference);
+            verify(!manager.dirty);
         }
         function test_credentialConfirmation() {
             const manager = Fixture.manager;
