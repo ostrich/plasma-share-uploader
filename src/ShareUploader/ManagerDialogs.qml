@@ -146,14 +146,16 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { id: issueBar }
             readonly property real rowWidth: width - issueBar.implicitWidth - 4
-            header: Label {
-                width: issueList.rowWidth
-                text: root.controller.diagnosticNotice
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                padding: text.length ? 10 : 0
-                height: text.length ? implicitHeight : 0
-                visible: text.length > 0
+            header: root.controller.diagnosticNotice.length ? noticeHeader : null
+            Component {
+                id: noticeHeader
+                Label {
+                    width: issueList.rowWidth
+                    text: root.controller.diagnosticNotice
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    padding: 10
+                }
             }
             function choose(index: int) {
                 const issue = model[index];
