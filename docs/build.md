@@ -59,5 +59,5 @@ ctest --test-dir build/test --output-on-failure
 cmake --build build/test --target imshare_ui_qmllint
 ```
 
-[GUI tests](qml-migration-validation.md) run offscreen. Upload tests use a
-local HTTP server, and credential tests use an in-memory store.
+GUI tests run offscreen. Upload tests use a local HTTP server, and credential
+tests use an in-memory store.

@@ -91,8 +91,8 @@ be absolute HTTP(S); relative redirect locations remain resolved against the
 reply URL.
 
 **Custom targets require manual updates.** Install the matching manager, plugin,
-and packaged definitions together. Linked presets update with the package;
-independent custom files must follow the [format update guide](docs/target-format.md#updating-older-targets).
+and packaged definitions together. Linked presets update with the package.
+Update independent custom files to [target format version 1](docs/target-format.md).
 Missing or unsupported schema versions are rejected. There is no permanent
 migration code or legacy compatibility reader.
 
@@ -103,10 +103,9 @@ See the [configuration app guide](docs/configuration-app.md).
 ### Target API corrections
 
 Pomf and Uguu now extract server error messages from `/description`. The target
-configs were checked against service documentation and upstream implementations;
-see [target API verification](docs/target-api-verification.md) for sources and
-setup requirements. Current vgy.me compatibility remains unverified because its
-documentation was inaccessible.
+configs were checked against service documentation and upstream implementations.
+The vgy.me documentation was inaccessible, so its compatibility was unverified.
+See the [example setup notes](targets/examples/README.md).
 
 ### Active target directory
 
