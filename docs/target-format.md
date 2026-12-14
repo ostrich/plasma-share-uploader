@@ -285,6 +285,12 @@ its command dependencies; the Test page checks executable availability.
 
 ## Share results
 
+Share checks the entire selection before uploading. Each item must be an
+existing local file. The job opens the files immediately and copies them
+in the background. Apps that expose job cancellation can stop copying or
+uploading. Cancelling preserves links to completed uploads and leaves those
+files on the remote service.
+
 The Share job reports `url`/`urls`, and `thumbnailUrl`/`thumbnailUrls` and
 `deletionUrl`/`deletionUrls` when present. `results` contains per-upload objects
 with these URLs and a `response` object. That response records `statusCode`,
@@ -315,7 +321,7 @@ prove a service is reachable or credentials are accepted.
 
 CTest validates the same valid/invalid fixture corpus and all bundled targets
 against both the schema and the C++ parser. Cases requiring semantic C++ checks
-are marked explicitly in the corpus. See [test setup](../README.md#test).
+are marked explicitly in the corpus. See [test setup](build.md#run-the-tests).
 
 ## Updating older targets
 

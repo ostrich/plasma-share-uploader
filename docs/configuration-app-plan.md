@@ -430,7 +430,7 @@ provider's documentation or service block unrelated local configuration work.
 
 ## References
 
-- [Current target format and behavior](../README.md#targets).
+- [Current target format and behavior](configuration-app.md#add-and-manage-targets).
 - [0.3.0 configuration model](../CHANGELOG.md#030).
 - [Provider API verification and limitations](target-api-verification.md).
 - [ShareX custom uploader documentation](https://getsharex.com/docs/custom-uploader):

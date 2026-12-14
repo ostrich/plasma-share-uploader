@@ -145,10 +145,25 @@ Packaged definitions show whether the active filename is already in use.
 **Set up copy** creates an independent disabled draft. You can scroll through
 linked definitions and inspect rules and arguments before customizing them.
 
-Only top-level JSON entries in the active directory are enabled. The manager
-uses the plugin's existing initialization: a missing directory gets default
-preset links; an existing empty directory stays empty. There is no enablement
-list, inherited configuration overlay, migration process, or background daemon.
+### Manage target files by hand
+
+Settings stores your targets in `~/.config/plasma-share-uploader/targets/`,
+or `$XDG_CONFIG_HOME/plasma-share-uploader/targets/` if set. On first use,
+a missing directory gets links to Catbox and Uguu. An existing directory
+stays as you left it, even if empty. Enable new presets from **Add Target…**.
+
+Share reads only top-level `*.json` files, including links to regular files.
+Each definition can be up to 4 MiB. Replace a preset link with a copy before
+editing it by hand so you leave the packaged file intact. To disable a preset,
+remove its link. To keep a custom file for later, move it to `disabled/`.
+
+Keep one active definition per `id`. If several files share an ID, Share uses
+the first valid definition in filename order. Settings reports duplicate IDs,
+broken links, and invalid JSON against the affected files.
+
+See the [example targets](../targets/examples) and their
+[setup requirements](target-api-verification.md). You can also
+[try Settings with temporary targets](build.md#try-settings-with-temporary-targets).
 
 ## Find and repair validation issues
 
@@ -357,22 +372,3 @@ bounded. Known credential/environment values and recognized inline secrets are
 redacted in test results; Set-Cookie values are concealed. Pasted fixtures are
 user-provided text and should be reviewed before copying diagnostics, especially
 for secrets that this process has never resolved.
-
-## Development and verification
-
-Build dependencies include KF6 Wallet. Install the Python test dependencies as
-described in the [test setup](../README.md#test). For an isolated manager workspace:
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=ON -DPLASMA_SHARE_UPLOADER_USE_SOURCE_DATA=ON \
-  -DPython3_EXECUTABLE=/tmp/plasma-share-test-venv/bin/python
-cmake --build build
-mkdir -p /tmp/my-upload-targets
-build/src/plasma-share-uploader-config --targets-dir /tmp/my-upload-targets --presets-dir "$PWD/targets"
-ctest --test-dir build --output-on-failure
-```
-
-Creating that empty test directory deliberately suppresses default activation.
-The directory options only redirect target definitions. Global preferences,
-history, the icon cache and KWallet still use the current desktop environment. Automated credential tests inject an in-memory
-store and send uploads only to a loopback HTTP server.

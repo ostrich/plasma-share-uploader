@@ -70,5 +70,5 @@ artifacts, not installed application data.
 
 The schema test's Python dependencies were installed into an isolated environment
 at `/tmp/plasma-share-schema-venv`; both build trees select its interpreter with
-`Python3_EXECUTABLE`. See [test setup](../README.md#test) to reproduce this on
+`Python3_EXECUTABLE`. See [test setup](build.md#run-the-tests) to reproduce this on
 another machine.
