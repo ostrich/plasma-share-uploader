@@ -162,8 +162,7 @@ the first valid definition in filename order. Settings reports duplicate IDs,
 broken links, and invalid JSON against the affected files.
 
 See the [example targets](../targets/examples) and their
-[setup requirements](target-api-verification.md). You can also
-[try Settings with temporary targets](build.md#try-settings-with-temporary-targets).
+[setup requirements](target-api-verification.md).
 
 ## Find and repair validation issues
 
