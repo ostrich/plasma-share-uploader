@@ -23,13 +23,17 @@ The picker shows services that accept every file you selected.
 Open **Plasma Share Uploader Settings** from the application launcher or
 choose **Configure…** in the picker.
 
-- **Use another service.** Choose **Add Target…** to [set up a service](docs/configuration-app.md#add-and-manage-targets)
-  or [import a JSON file](docs/configuration-app.md#import-and-export). Click
-  **Enable**, then **Save**.
-- **Copy links as Markdown, BBCode, or HTML.** Choose a format under
-  [Preferences → Clipboard](docs/configuration-app.md#clipboard).
-- **Find a link later.** Enable **Record successful uploads** under
-  [Preferences → History](docs/configuration-app.md#upload-history). Open
-  **History…** from the picker or Settings to search past uploads.
+- **Connect your own server or a third-party service.** [Add a target](docs/configuration-app.md#add-and-manage-targets)
+  and choose which files it accepts, how to upload them, and where to find
+  the share link in the response.
+- **Keep credentials in KWallet.** [Store API keys and tokens](docs/configuration-app.md#credentials)
+  separately so you can share a target definition without sharing your credentials.
+- **Prepare files before uploading.** [Run commands](docs/target-format.md#pre-upload-commands)
+  to strip photo metadata or compress images while keeping the originals intact.
+- **Test a service before enabling it.** [Try a sample response](docs/configuration-app.md#test-a-target)
+  to check link extraction offline, or upload a test file to the service.
+- **Find and reuse links.** Turn on [local upload history](docs/configuration-app.md#upload-history)
+  to search past uploads and copy several links at once. Exclude private
+  services or set a retention limit.
 
 [Settings guide](docs/configuration-app.md) · [Target JSON format](docs/target-format.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · [GPL-3.0-or-later](LICENSE)
